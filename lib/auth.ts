@@ -8,6 +8,7 @@ import {
   authTokens,
   errorNotes,
   flashcards,
+  questionNotes,
   studyLogs,
   studyScheduleBlocks,
   studyScheduleSettings,
@@ -342,6 +343,7 @@ export async function claimLegacyStudyData(userId: string) {
     db.update(studyLogs).set({ userId }).where(eq(studyLogs.userId, LEGACY_OWNER_ID)),
     db.update(errorNotes).set({ userId }).where(eq(errorNotes.userId, LEGACY_OWNER_ID)),
     db.update(flashcards).set({ userId }).where(eq(flashcards.userId, LEGACY_OWNER_ID)),
+    db.update(questionNotes).set({ userId }).where(eq(questionNotes.userId, LEGACY_OWNER_ID)),
     db.update(studyScheduleSettings).set({ userId }).where(eq(studyScheduleSettings.userId, LEGACY_OWNER_ID)),
     db.update(studyScheduleBlocks).set({ userId }).where(eq(studyScheduleBlocks.userId, LEGACY_OWNER_ID)),
   ]);

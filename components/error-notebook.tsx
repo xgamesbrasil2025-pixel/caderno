@@ -25,7 +25,6 @@ export type ErrorNote = {
 type ErrorCardRef = { sourceErrorId: string | null };
 
 const initialSubjectId = curriculum[0]?.id || "";
-const initialTopicId = curriculum[0]?.topics[0]?.id || "";
 
 function dateLabel(value: string) {
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(value));
@@ -39,7 +38,6 @@ export function ErrorNotebook({ notes, cards, onChanged, onStatus }: {
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [subjectId, setSubjectId] = useState(initialSubjectId);
-  const [topicId, setTopicId] = useState(initialTopicId);
   const [title, setTitle] = useState("");
   const [mistake, setMistake] = useState("");
   const [correctAnswer, setCorrectAnswer] = useState("");
@@ -48,31 +46,21 @@ export function ErrorNotebook({ notes, cards, onChanged, onStatus }: {
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
   const [subjectFilter, setSubjectFilter] = useState("TODAS");
 
-  const subject = curriculum.find((item) => item.id === subjectId) || curriculum[0];
-  const topics = subject?.topics || [];
   const visibleNotes = useMemo(() => notes.filter((note) => subjectFilter === "TODAS" || note.subjectId === subjectFilter), [notes, subjectFilter]);
   const cardCount = (errorId: string) => cards.filter((card) => card.sourceErrorId === errorId).length;
 
   function resetForm() {
     setEditingId(null);
     setSubjectId(initialSubjectId);
-    setTopicId(initialTopicId);
     setTitle("");
     setMistake("");
     setCorrectAnswer("");
     setReason("");
   }
 
-  function changeSubject(nextSubjectId: string) {
-    const nextSubject = curriculum.find((item) => item.id === nextSubjectId);
-    setSubjectId(nextSubjectId);
-    setTopicId(nextSubject?.topics[0]?.id || "");
-  }
-
   function editNote(note: ErrorNote) {
     setEditingId(note.id);
     setSubjectId(note.subjectId);
-    setTopicId(note.topicId);
     setTitle(note.title);
     setMistake(note.mistake);
     setCorrectAnswer(note.correctAnswer);
@@ -82,8 +70,8 @@ export function ErrorNotebook({ notes, cards, onChanged, onStatus }: {
 
   async function submit() {
     if (busy) return;
-    if (!topicId || mistake.trim().length < 8 || correctAnswer.trim().length < 8) {
-      onStatus("Selecione o tópico e descreva o erro e a resposta correta.");
+    if (!subjectId || mistake.trim().length < 8 || correctAnswer.trim().length < 8) {
+      onStatus("Selecione a matéria e descreva o erro e a resposta correta.");
       return;
     }
     setBusy(true);
@@ -96,7 +84,6 @@ export function ErrorNotebook({ notes, cards, onChanged, onStatus }: {
           action: editingId ? "errorUpdate" : "createError",
           errorId: editingId,
           subjectId,
-          topicId,
           title,
           mistake,
           correctAnswer,
@@ -169,8 +156,7 @@ export function ErrorNotebook({ notes, cards, onChanged, onStatus }: {
       <section className="error-form-card" aria-busy={busy}>
         <div className="error-form-title"><span><AlertTriangle /></span><div><p className="kicker">{editingId ? "EDITANDO REGISTRO" : "NOVO REGISTRO"}</p><h2>{editingId ? "Corrija suas anotações" : "O que você errou?"}</h2></div>{editingId && <button type="button" onClick={resetForm} aria-label="Cancelar edição"><X /></button>}</div>
         <div className="error-form-grid">
-          <label>Matéria<select value={subjectId} disabled={busy} onChange={(event) => changeSubject(event.target.value)}>{curriculum.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>Tópico<select value={topicId} disabled={busy} onChange={(event) => setTopicId(event.target.value)}>{topics.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label className="full-field">Matéria<select value={subjectId} disabled={busy} onChange={(event) => setSubjectId(event.target.value)}>{curriculum.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className="full-field">Título curto <input value={title} disabled={busy} maxLength={120} onChange={(event) => setTitle(event.target.value)} placeholder="Ex.: Confundi regra da crase" /></label>
           <label className="full-field">O que eu errei? <Textarea value={mistake} disabled={busy} maxLength={4000} onChange={(event) => setMistake(event.target.value)} placeholder="Escreva a alternativa marcada ou a ideia que você confundiu." /></label>
           <label className="full-field correct-field">Qual é a resposta correta? <Textarea value={correctAnswer} disabled={busy} maxLength={4000} onChange={(event) => setCorrectAnswer(event.target.value)} placeholder="Anote a regra ou resposta correta com suas palavras." /></label>
@@ -186,7 +172,7 @@ export function ErrorNotebook({ notes, cards, onChanged, onStatus }: {
           const generatedCards = cardCount(note.id);
           return <article className="error-note-card" key={note.id}>
             <div className="error-note-rule" />
-            <header><div><span>{note.subjectName}</span><h3>{note.title}</h3><small>{note.topicName}</small></div><time dateTime={note.updatedAt}>{dateLabel(note.updatedAt)}</time></header>
+            <header><div><span>{note.subjectName}</span><h3>{note.title}</h3></div><time dateTime={note.updatedAt}>{dateLabel(note.updatedAt)}</time></header>
             <div className="error-note-answer"><b>Correção</b><p>{note.correctAnswer}</p></div>
             <footer><span><LayersBadge /> {generatedCards} {generatedCards === 1 ? "flashcard" : "flashcards"}</span><div><Button type="button" variant="ghost" size="sm" disabled={busy || Boolean(regeneratingId)} onClick={() => editNote(note)}><Pencil /> Editar</Button><Button type="button" variant="outline" size="sm" disabled={busy || Boolean(regeneratingId)} onClick={() => void regenerate(note)}><RotateCw className={regeneratingId === note.id ? "spin" : undefined} /> {regeneratingId === note.id ? "Gerando…" : "Gerar novamente"}</Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="ghost" size="icon" disabled={busy || Boolean(regeneratingId)} aria-label={`Excluir ${note.title}`}><Trash2 /></Button></AlertDialogTrigger><AlertDialogContent size="sm"><AlertDialogHeader><AlertDialogTitle>Excluir este erro?</AlertDialogTitle><AlertDialogDescription>O registro e os flashcards criados a partir dele serão removidos definitivamente.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => void deleteNote(note)}>Excluir</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div></footer>
           </article>;

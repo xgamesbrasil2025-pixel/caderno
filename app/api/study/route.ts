@@ -2,7 +2,8 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { activities, errorNotes, flashcards, studyLogs, studyScheduleBlocks, studyScheduleSettings, summaries, topicState } from "@/db/schema";
 import { AuthError, authErrorResponse, requireSameOrigin, requireUser } from "@/lib/auth";
-import { curriculum } from "@/lib/curriculum";
+import { getContestantProfileContext } from "@/lib/contestant-profile";
+import { curriculum, GENERAL_TOPIC_NAME } from "@/lib/curriculum";
 import { enhanceStudyReview, generateErrorFlashcards, OpenAIStudyError } from "@/lib/openai-study";
 import { deleteSummaryImages } from "@/lib/image-storage";
 
@@ -11,6 +12,7 @@ const scheduleDays = ["segunda", "terca", "quarta", "quinta", "sexta", "sabado",
 const scheduleDaySet = new Set(scheduleDays);
 const subjectIdSet = new Set(curriculum.map((subject) => subject.id));
 const safeText = (value: unknown, max = 200000) => typeof value === "string" ? value.slice(0, max) : "";
+const defaultSubjectColors = ["#2f7eea", "#7656d8", "#e45786", "#0f9b8e", "#ef8b3a", "#4b8fdb", "#db5b4f", "#6d8b3d", "#9b5de5", "#00a6a6", "#d97706", "#475569"];
 
 function safeStringList(value: unknown, allowed: Set<string>, max = 20) {
   if (!Array.isArray(value)) return [];
@@ -26,23 +28,66 @@ function parseStoredList(value: string) {
   }
 }
 
+function parseStoredObject(value: string) {
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+function safeDailyMinutes(value: unknown, fallback: number) {
+  const candidate = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return Object.fromEntries(scheduleDays.map((day) => {
+    const raw = candidate[day];
+    const minutes = raw === 0 ? 0 : Math.round(Number(raw) || fallback);
+    return [day, Math.max(0, Math.min(720, minutes))];
+  }));
+}
+
+function safeSubjectColors(value: unknown) {
+  const candidate = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return Object.fromEntries(curriculum.map((subject, index) => {
+    const color = safeText(candidate[subject.id], 16);
+    return [subject.id, /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : defaultSubjectColors[index % defaultSubjectColors.length]];
+  }));
+}
+
+function safeSubjectPriorities(value: unknown) {
+  const candidate = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return Object.fromEntries(curriculum.map((subject) => [subject.id, Math.max(1, Math.min(3, Math.round(Number(candidate[subject.id]) || 2)))]));
+}
+
 function safeScheduleBlocks(value: unknown, timestamp: string, userId: string) {
   if (!Array.isArray(value)) return [];
-  return value.slice(0, 80).flatMap((item, index) => {
+  return value.slice(0, 180).flatMap((item, index) => {
     const candidate = item as Record<string, unknown>;
     const id = safeText(candidate.id, 80);
     const day = safeText(candidate.day, 20);
     const subjectId = safeText(candidate.subjectId, 80);
     if (!id || !scheduleDaySet.has(day) || !subjectIdSet.has(subjectId)) return [];
-    return [{ id, userId, day, subjectId, startMinutes: Math.max(0, Math.min(1439, Math.round(Number(candidate.startMinutes) || 0))), durationMinutes: Math.max(15, Math.min(720, Math.round(Number(candidate.durationMinutes) || 60))), position: Math.max(0, Math.min(79, Math.round(Number(candidate.position) || index))), createdAt: safeText(candidate.createdAt, 40) || timestamp, updatedAt: timestamp }];
+    return [{
+      id,
+      userId,
+      day,
+      subjectId,
+      title: safeText(candidate.title, 120).trim() || "Estudo",
+      topic: safeText(candidate.topic, 500).trim(),
+      startMinutes: Math.max(-1, Math.min(1439, Math.round(Number(candidate.startMinutes) || 0))),
+      durationMinutes: Math.max(1, Math.min(720, Math.round(Number(candidate.durationMinutes) || 60))),
+      position: Math.max(0, Math.min(179, Math.round(Number(candidate.position) || index))),
+      completed: Boolean(candidate.completed),
+      createdAt: safeText(candidate.createdAt, 40) || timestamp,
+      updatedAt: timestamp,
+    }];
   });
 }
 
-function curriculumTopic(subjectId: string, topicId: string) {
+function curriculumSubject(subjectId: string) {
   const subject = curriculum.find((item) => item.id === subjectId);
-  const topic = subject?.topics.find((item) => item.id === topicId);
-  if (!subject || !topic) throw new AuthError(400, "Selecione uma matéria e um tópico válidos.");
-  return { subject, topic };
+  if (!subject) throw new AuthError(400, "Selecione uma matéria válida.");
+  return subject;
 }
 
 function requestError(error: unknown) {
@@ -63,31 +108,35 @@ export async function POST(request: Request) {
 
     if (action === "enhanceReview" || action === "generateReview") {
       const subjectName = safeText(body.subjectName, 120);
-      const topicName = safeText(body.topicName, 1200);
+      const topicName = safeText(body.topicName, 1200) || GENERAL_TOPIC_NAME;
       const summaryHtml = safeText(body.summaryHtml, 20000);
-      if (!subjectName || !topicName) throw new AuthError(400, "Tópico inválido.");
-      const generated = await enhanceStudyReview({ subjectName, topicName, summaryHtml });
+      if (!subjectName) throw new AuthError(400, "Matéria inválida.");
+      const profileContext = await getContestantProfileContext(user.id);
+      const generated = await enhanceStudyReview({ subjectName, topicName, summaryHtml, profileContext });
       return Response.json(generated, { headers: { "Cache-Control": "no-store" } });
     }
 
     if (action === "createError") {
       const subjectId = safeText(body.subjectId, 80);
-      const topicId = safeText(body.topicId, 80);
-      const { subject, topic } = curriculumTopic(subjectId, topicId);
+      const subject = curriculumSubject(subjectId);
+      const topicId = subject.id;
+      const topicName = GENERAL_TOPIC_NAME;
+      const priority = "MÉDIA" as const;
       const title = safeText(body.title, 120).trim() || "Erro registrado";
       const mistake = safeText(body.mistake, 4000).trim();
       const correctAnswer = safeText(body.correctAnswer, 4000).trim();
       const reason = safeText(body.reason, 2400).trim();
-      const generated = await generateErrorFlashcards({ subjectName: subject.name, topicName: topic.name, title, mistake, correctAnswer, reason });
+      const profileContext = await getContestantProfileContext(user.id);
+      const generated = await generateErrorFlashcards({ subjectName: subject.name, topicName, title, mistake, correctAnswer, reason, profileContext });
       const timestamp = now();
       const errorId = crypto.randomUUID();
       const sourceReview = [correctAnswer, reason].filter(Boolean).join(" — ");
-      const note = { id: errorId, userId: user.id, subjectId, topicId, subjectName: subject.name, topicName: topic.name, priority: topic.priority, title, mistake, correctAnswer, reason, createdAt: timestamp, updatedAt: timestamp };
+      const note = { id: errorId, userId: user.id, subjectId, topicId, subjectName: subject.name, topicName, priority, title, mistake, correctAnswer, reason, createdAt: timestamp, updatedAt: timestamp };
       const db = await getDb();
       await db.batch([
         db.insert(errorNotes).values(note),
-        db.insert(flashcards).values(generated.flashcards.map((card) => ({ ...card, userId: user.id, topicId, sourceSummaryId: null, sourceErrorId: errorId, topicName: topic.name, subjectName: subject.name, priority: topic.priority, sourceReview, dueAt: timestamp, createdAt: timestamp }))),
-        db.insert(activities).values({ userId: user.id, type: "Erro salvo com flashcards", topicId, topicName: topic.name, subjectName: subject.name, createdAt: timestamp }),
+        db.insert(flashcards).values(generated.flashcards.map((card) => ({ ...card, userId: user.id, topicId, sourceSummaryId: null, sourceErrorId: errorId, topicName, subjectName: subject.name, priority, sourceReview, dueAt: timestamp, createdAt: timestamp }))),
+        db.insert(activities).values({ userId: user.id, type: "Erro salvo com flashcards", topicId, topicName, subjectName: subject.name, createdAt: timestamp }),
       ]);
       return Response.json({ note, flashcards: generated.flashcards, generationId: generated.generationId, model: generated.model }, { status: 201, headers: { "Cache-Control": "no-store" } });
     }
@@ -97,7 +146,8 @@ export async function POST(request: Request) {
       const db = await getDb();
       const [note] = await db.select().from(errorNotes).where(and(eq(errorNotes.id, errorId), eq(errorNotes.userId, user.id))).limit(1);
       if (!note) throw new AuthError(404, "Erro não encontrado.");
-      const generated = await generateErrorFlashcards({ subjectName: note.subjectName, topicName: note.topicName, title: note.title, mistake: note.mistake, correctAnswer: note.correctAnswer, reason: note.reason });
+      const profileContext = await getContestantProfileContext(user.id);
+      const generated = await generateErrorFlashcards({ subjectName: note.subjectName, topicName: note.topicName, title: note.title, mistake: note.mistake, correctAnswer: note.correctAnswer, reason: note.reason, profileContext });
       const timestamp = now();
       await db.batch([
         db.delete(flashcards).where(and(eq(flashcards.userId, user.id), eq(flashcards.sourceErrorId, errorId))),
@@ -126,7 +176,16 @@ export async function GET(request: Request) {
       db.select().from(studyScheduleSettings).where(and(eq(studyScheduleSettings.userId, user.id), eq(studyScheduleSettings.id, "main"))).limit(1),
     ]);
     const scheduleRow = scheduleRows[0];
-    const scheduleSettings = scheduleRow ? { availableDays: parseStoredList(scheduleRow.availableDays), minutesPerDay: scheduleRow.minutesPerDay, includedSubjectIds: parseStoredList(scheduleRow.includedSubjectIds), updatedAt: scheduleRow.updatedAt } : null;
+    const scheduleSettings = scheduleRow ? {
+      availableDays: parseStoredList(scheduleRow.availableDays),
+      minutesPerDay: scheduleRow.minutesPerDay,
+      dailyMinutes: safeDailyMinutes(parseStoredObject(scheduleRow.dailyMinutes), scheduleRow.minutesPerDay),
+      includedSubjectIds: parseStoredList(scheduleRow.includedSubjectIds),
+      subjectColors: safeSubjectColors(parseStoredObject(scheduleRow.subjectColors)),
+      subjectPriorities: safeSubjectPriorities(parseStoredObject(scheduleRow.subjectPriorities)),
+      sessionMinutes: scheduleRow.sessionMinutes,
+      updatedAt: scheduleRow.updatedAt,
+    } : null;
     return Response.json({ topics, summaries: savedSummaries, activities: recent, flashcards: cards, errorNotes: savedErrors, scheduleBlocks, scheduleSettings });
   } catch (error) { return requestError(error); }
 }
@@ -147,15 +206,20 @@ export async function PUT(request: Request) {
       const availableDays = safeStringList(body.availableDays, scheduleDaySet, 7);
       const includedSubjectIds = safeStringList(body.includedSubjectIds, subjectIdSet, curriculum.length);
       const minutesPerDay = Math.max(30, Math.min(720, Math.round(Number(body.minutesPerDay) || 180)));
+      const dailyMinutes = safeDailyMinutes(body.dailyMinutes, minutesPerDay);
+      const subjectColors = safeSubjectColors(body.subjectColors);
+      const subjectPriorities = safeSubjectPriorities(body.subjectPriorities);
+      const sessionMinutes = Math.max(30, Math.min(180, Math.round(Number(body.sessionMinutes) || 60)));
       const blocks = safeScheduleBlocks(body.blocks, timestamp, user.id);
       const clearBlocks = db.delete(studyScheduleBlocks).where(eq(studyScheduleBlocks.userId, user.id));
-      const saveSettings = db.insert(studyScheduleSettings).values({ userId: user.id, id: "main", availableDays: JSON.stringify(availableDays), minutesPerDay, includedSubjectIds: JSON.stringify(includedSubjectIds), updatedAt: timestamp }).onConflictDoUpdate({ target: [studyScheduleSettings.userId, studyScheduleSettings.id], set: { availableDays: JSON.stringify(availableDays), minutesPerDay, includedSubjectIds: JSON.stringify(includedSubjectIds), updatedAt: timestamp } });
+      const settingsValues = { availableDays: JSON.stringify(availableDays), minutesPerDay, dailyMinutes: JSON.stringify(dailyMinutes), includedSubjectIds: JSON.stringify(includedSubjectIds), subjectColors: JSON.stringify(subjectColors), subjectPriorities: JSON.stringify(subjectPriorities), sessionMinutes, updatedAt: timestamp };
+      const saveSettings = db.insert(studyScheduleSettings).values({ userId: user.id, id: "main", ...settingsValues }).onConflictDoUpdate({ target: [studyScheduleSettings.userId, studyScheduleSettings.id], set: settingsValues });
       const blockInsertQueries = [];
       for (let index = 0; index < blocks.length; index += 10) {
         blockInsertQueries.push(db.insert(studyScheduleBlocks).values(blocks.slice(index, index + 10)));
       }
       await db.batch([clearBlocks, saveSettings, ...blockInsertQueries]);
-      return Response.json({ scheduleBlocks: blocks, scheduleSettings: { availableDays, minutesPerDay, includedSubjectIds, updatedAt: timestamp } });
+      return Response.json({ scheduleBlocks: blocks, scheduleSettings: { availableDays, minutesPerDay, dailyMinutes, includedSubjectIds, subjectColors, subjectPriorities, sessionMinutes, updatedAt: timestamp } });
     }
 
     if (action === "flashcard") {
@@ -175,7 +239,10 @@ export async function PUT(request: Request) {
     if (action === "errorUpdate") {
       const errorId = safeText(body.errorId, 80);
       const subjectId = safeText(body.subjectId, 80);
-      const { subject, topic } = curriculumTopic(subjectId, topicId);
+      const subject = curriculumSubject(subjectId);
+      const subjectTopicId = subject.id;
+      const subjectTopicName = GENERAL_TOPIC_NAME;
+      const priority = "MÉDIA" as const;
       const title = safeText(body.title, 120).trim() || "Erro registrado";
       const mistake = safeText(body.mistake, 4000).trim();
       const correctAnswer = safeText(body.correctAnswer, 4000).trim();
@@ -185,9 +252,9 @@ export async function PUT(request: Request) {
       if (!existing) throw new AuthError(404, "Erro não encontrado.");
       const sourceReview = [correctAnswer, reason].filter(Boolean).join(" — ");
       await db.batch([
-        db.update(errorNotes).set({ subjectId, topicId, subjectName: subject.name, topicName: topic.name, priority: topic.priority, title, mistake, correctAnswer, reason, updatedAt: timestamp }).where(and(eq(errorNotes.id, errorId), eq(errorNotes.userId, user.id))),
-        db.update(flashcards).set({ topicId, topicName: topic.name, subjectName: subject.name, priority: topic.priority, sourceReview }).where(and(eq(flashcards.userId, user.id), eq(flashcards.sourceErrorId, errorId))),
-        db.insert(activities).values({ userId: user.id, type: "Erro atualizado", topicId, topicName: topic.name, subjectName: subject.name, createdAt: timestamp }),
+        db.update(errorNotes).set({ subjectId, topicId: subjectTopicId, subjectName: subject.name, topicName: subjectTopicName, priority, title, mistake, correctAnswer, reason, updatedAt: timestamp }).where(and(eq(errorNotes.id, errorId), eq(errorNotes.userId, user.id))),
+        db.update(flashcards).set({ topicId: subjectTopicId, topicName: subjectTopicName, subjectName: subject.name, priority, sourceReview }).where(and(eq(flashcards.userId, user.id), eq(flashcards.sourceErrorId, errorId))),
+        db.insert(activities).values({ userId: user.id, type: "Erro atualizado", topicId: subjectTopicId, topicName: subjectTopicName, subjectName: subject.name, createdAt: timestamp }),
       ]);
       const [savedNote] = await db.select().from(errorNotes).where(and(eq(errorNotes.id, errorId), eq(errorNotes.userId, user.id))).limit(1);
       return Response.json({ note: savedNote });

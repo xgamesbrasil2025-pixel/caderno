@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b2b9b45c-46e7-43e5-ab18-b6df89430f01",
-  "prevId": "d547f702-74da-4140-a2d8-0f6b2cba4627",
+  "id": "78b80870-7f57-41a8-944d-d40f7b6bc191",
+  "prevId": "b2b9b45c-46e7-43e5-ab18-b6df89430f01",
   "tables": {
     "activities": {
       "name": "activities",
@@ -529,6 +529,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "topic": {
+          "name": "topic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
         "start_minutes": {
           "name": "start_minutes",
           "type": "integer",
@@ -550,6 +558,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "completed": {
+          "name": "completed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -615,6 +631,14 @@
           "autoincrement": false,
           "default": 180
         },
+        "daily_minutes": {
+          "name": "daily_minutes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{}'"
+        },
         "included_subject_ids": {
           "name": "included_subject_ids",
           "type": "text",
@@ -622,6 +646,30 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'[]'"
+        },
+        "subject_colors": {
+          "name": "subject_colors",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{}'"
+        },
+        "subject_priorities": {
+          "name": "subject_priorities",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{}'"
+        },
+        "session_minutes": {
+          "name": "session_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 60
         },
         "updated_at": {
           "name": "updated_at",

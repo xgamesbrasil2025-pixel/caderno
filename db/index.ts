@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import * as schema from "./schema";
 
-const dataDirectory = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), "data"));
+const dataDirectory = path.resolve(/* turbopackIgnore: true */ process.env.DATA_DIR || path.join(process.cwd(), "data"));
 const databasePath = path.join(dataDirectory, "caderno-pmba.sqlite");
 
 async function initializeDatabase() {

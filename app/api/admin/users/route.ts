@@ -3,7 +3,11 @@ import { getDb } from "@/db";
 import {
   activities,
   authTokens,
+  contestantProfiles,
   errorNotes,
+  errorReviewCycles,
+  errorReviewMarks,
+  questionNotes,
   flashcards,
   studyLogs,
   studyScheduleBlocks,
@@ -13,11 +17,11 @@ import {
   userSessions,
   users,
 } from "@/db/schema";
-import { curriculum } from "@/lib/curriculum";
+import { curriculum, findSubjectByTopicId, subjectOwnsTopic } from "@/lib/curriculum";
 import { deleteSummaryImages } from "@/lib/image-storage";
 import { AuthError, LEGACY_OWNER_ID, authErrorResponse, hashPassword, requireAdmin, requireSameOrigin, validatePassword } from "@/lib/auth";
 
-const totalTopics = curriculum.reduce((sum, subject) => sum + subject.topics.length, 0);
+const totalSubjects = curriculum.length;
 const safeText = (value: unknown, max = 200) => typeof value === "string" ? value.slice(0, max) : "";
 
 function baseStats(
@@ -29,11 +33,10 @@ function baseStats(
   const userTopics = topics.filter((item) => item.userId === userId);
   const userSummaries = savedSummaries.filter((item) => item.userId === userId);
   const userCards = cards.filter((item) => item.userId === userId);
-  const studiedTopicIds = new Set(userSummaries.map((item) => item.topicId));
+  const studiedSubjectIds = new Set(userSummaries.map((item) => findSubjectByTopicId(item.topicId)?.id).filter(Boolean));
   return {
-    progress: totalTopics ? Math.round((studiedTopicIds.size / totalTopics) * 100) : 0,
-    studiedTopics: studiedTopicIds.size,
-    completedTopics: userTopics.filter((item) => item.completed).length,
+    progress: totalSubjects ? Math.round((studiedSubjectIds.size / totalSubjects) * 100) : 0,
+    studiedSubjects: studiedSubjectIds.size,
     summaries: userSummaries.length,
     reviews: userSummaries.filter((item) => item.reviewText.trim()).length,
     flashcards: userCards.length,
@@ -81,10 +84,9 @@ export async function GET(request: Request) {
       db.select().from(studyScheduleBlocks).where(eq(studyScheduleBlocks.userId, selected.id)).orderBy(studyScheduleBlocks.position),
     ]);
     const subjectProgress = curriculum.map((subject) => {
-      const ids = new Set(subject.topics.map((topic) => topic.id));
-      const studied = new Set(userSummaries.filter((summary) => ids.has(summary.topicId)).map((summary) => summary.topicId)).size;
-      const seconds = userTopics.filter((topic) => ids.has(topic.topicId)).reduce((sum, topic) => sum + topic.totalSeconds, 0);
-      return { id: subject.id, name: subject.name, studied, total: subject.topics.length, seconds };
+      const summaryCount = userSummaries.filter((summary) => subjectOwnsTopic(subject, summary.topicId)).length;
+      const seconds = userTopics.filter((topic) => subjectOwnsTopic(subject, topic.topicId)).reduce((sum, topic) => sum + topic.totalSeconds, 0);
+      return { id: subject.id, name: subject.name, summaryCount, seconds };
     });
     return Response.json({
       users: visibleUsers,
@@ -170,11 +172,15 @@ export async function DELETE(request: Request) {
       db.delete(activities).where(eq(activities.userId, userId)),
       db.delete(studyLogs).where(eq(studyLogs.userId, userId)),
       db.delete(errorNotes).where(eq(errorNotes.userId, userId)),
+      db.delete(questionNotes).where(eq(questionNotes.userId, userId)),
+      db.delete(errorReviewMarks).where(eq(errorReviewMarks.userId, userId)),
+      db.delete(errorReviewCycles).where(eq(errorReviewCycles.userId, userId)),
       db.delete(flashcards).where(eq(flashcards.userId, userId)),
       db.delete(studyScheduleSettings).where(eq(studyScheduleSettings.userId, userId)),
       db.delete(studyScheduleBlocks).where(eq(studyScheduleBlocks.userId, userId)),
       db.delete(userSessions).where(eq(userSessions.userId, userId)),
       db.delete(authTokens).where(eq(authTokens.userId, userId)),
+      db.delete(contestantProfiles).where(eq(contestantProfiles.userId, userId)),
       db.delete(users).where(and(eq(users.id, userId), ne(users.id, admin.id))),
     ]);
     if (imageIds.length) try { await deleteSummaryImages(imageIds); } catch { /* banco já foi limpo */ }

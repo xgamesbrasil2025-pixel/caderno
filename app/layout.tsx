@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import "./globals.css";
+import "./caderno-2026-10.css";
 
 export const metadata: Metadata = {
   title: "Caderno PMBA",

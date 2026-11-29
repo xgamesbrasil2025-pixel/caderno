@@ -10,7 +10,7 @@ type StoredImageMetadata = {
   contentType: string;
 };
 
-const dataDirectory = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), "data"));
+const dataDirectory = path.resolve(/* turbopackIgnore: true */ process.env.DATA_DIR || path.join(process.cwd(), "data"));
 const imageDirectory = path.join(dataDirectory, "summary-images");
 
 function imageFile(id: string) {

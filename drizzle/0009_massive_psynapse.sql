@@ -1,0 +1,1 @@
+ALTER TABLE `study_schedule_blocks` ADD `title` text DEFAULT 'Estudo' NOT NULL;

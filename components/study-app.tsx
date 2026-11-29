@@ -1,54 +1,33 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, Ban, Bold, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Clock3, Copy, Eraser, FileText, Heading1, Heading2, Highlighter, Home, ImagePlus, Italic, Layers3, List, ListOrdered, Lock, LogOut, Move, NotebookPen, Pilcrow, Plus, RotateCw, Search, Shield, Sparkles, Trash2, Underline, Unlock, UserCheck, Users } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, Ban, Bold, BookOpen, CalendarDays, CheckCircle2, ChevronRight, Clock3, Copy, Eraser, FilePenLine, FileText, Heading1, Heading2, Highlighter, Home, ImagePlus, Italic, Layers3, List, ListOrdered, Lock, LogOut, Menu, Move, NotebookPen, PanelLeftClose, PanelLeftOpen, Pilcrow, Plus, RotateCw, Search, Sparkles, Trash2, Underline, Unlock, UserCheck, UserRoundCog, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { allTopics, curriculum, type Priority, type Subject, type Topic } from "@/lib/curriculum";
+import { curriculum, findSubjectByTopicId, GENERAL_TOPIC_NAME, generalTopicForSubject, subjectOwnsTopic, type Priority, type Subject, type Topic } from "@/lib/curriculum";
 import type { SessionUser } from "@/components/auth-gate";
-import { ErrorNotebook, type ErrorNote } from "@/components/error-notebook";
+import type { ErrorNote } from "@/components/error-notebook";
+import { ScheduleView, defaultScheduleSettings, scheduleDays, type ScheduleBlock, type ScheduleDay, type ScheduleSettings } from "@/components/schedule-view";
+import { WritingModule } from "@/components/writing-module";
+import { RegisteredQuestions } from "@/components/registered-questions";
+import { ErrorReviewReminder } from "@/components/error-review-reminder";
+import dashboardStyles from "@/components/error-review-reminder.module.css";
 
 type TopicState = { topicId: string; summaryHtml: string; reviewText: string; completed: boolean; totalSeconds: number; updatedAt: string };
 type Summary = { id: string; topicId: string; title: string; contentHtml: string; reviewText: string; createdAt: string; updatedAt: string };
 type Activity = { id: number; type: string; topicId: string; topicName: string; subjectName: string; createdAt: string };
 type Flashcard = { id: number; topicId: string; sourceSummaryId: string | null; sourceErrorId: string | null; topicName: string; subjectName: string; priority: Priority; sourceReview: string; question: string; answer: string; dueAt: string; intervalDays: number; lastReviewedAt: string | null; createdAt: string };
 type GeneratedReview = { reviewText: string; keyPoints: string[]; generationId: string; model: string };
-type ScheduleDay = "segunda" | "terca" | "quarta" | "quinta" | "sexta" | "sabado" | "domingo";
-type ScheduleBlock = { id: string; day: ScheduleDay; subjectId: string; startMinutes: number; durationMinutes: number; position: number; createdAt: string; updatedAt: string };
-type ScheduleSettings = { availableDays: ScheduleDay[]; minutesPerDay: number; includedSubjectIds: string[]; updatedAt: string };
 type AppData = { topics: TopicState[]; summaries: Summary[]; activities: Activity[]; flashcards: Flashcard[]; errorNotes: ErrorNote[]; scheduleBlocks: ScheduleBlock[]; scheduleSettings: ScheduleSettings | null };
-type View = "dashboard" | "subjects" | "subject" | "topic" | "errors" | "flashcards" | "schedule" | "admin";
-type TopicFilter = "TODOS" | Priority | "COM RESUMO" | "SEM RESUMO";
+type View = "dashboard" | "subjects" | "topic" | "errors" | "flashcards" | "schedule" | "writing" | "admin";
 type ImageAlignment = "left" | "center" | "right";
 type SelectedImage = { id: string; width: number; height: number; lockAspect: boolean; alignment: ImageAlignment };
 
-const scheduleDays: Array<{ id: ScheduleDay; label: string; short: string }> = [
-  { id: "segunda", label: "Segunda-feira", short: "SEG" },
-  { id: "terca", label: "Terça-feira", short: "TER" },
-  { id: "quarta", label: "Quarta-feira", short: "QUA" },
-  { id: "quinta", label: "Quinta-feira", short: "QUI" },
-  { id: "sexta", label: "Sexta-feira", short: "SEX" },
-  { id: "sabado", label: "Sábado", short: "SÁB" },
-  { id: "domingo", label: "Domingo", short: "DOM" },
-];
-const defaultScheduleSettings: ScheduleSettings = { availableDays: ["segunda", "terca", "quarta", "quinta", "sexta"], minutesPerDay: 180, includedSubjectIds: curriculum.map((subject) => subject.id), updatedAt: "" };
 const emptyData: AppData = { topics: [], summaries: [], activities: [], flashcards: [], errorNotes: [], scheduleBlocks: [], scheduleSettings: null };
 const pad = (n: number) => String(n).padStart(2, "0");
-const isToday = (iso: string | null) => iso ? new Date(iso).toDateString() === new Date().toDateString() : false;
-
-function minutesToTime(value: number) {
-  const minutes = Math.max(0, Math.min(1439, Math.round(value)));
-  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
-}
-
-function timeToMinutes(value: string) {
-  const [hours, minutes] = value.split(":").map(Number);
-  return Math.max(0, Math.min(1439, (hours || 0) * 60 + (minutes || 0)));
-}
 
 function formatDuration(value: number) {
   const hours = Math.floor(value / 60);
@@ -77,7 +56,6 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
   const [data, setData] = useState<AppData>(emptyData);
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
   const [selectedTopic, setSelectedTopic] = useState<Topic | null>(null);
-  const [filter, setFilter] = useState<TopicFilter>("TODOS");
   const [activeSummaryId, setActiveSummaryId] = useState<string | null>(null);
   const [summaryTitle, setSummaryTitle] = useState("Resumo 1");
   const [savingSummary, setSavingSummary] = useState(false);
@@ -87,7 +65,6 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
   const [reviewDraft, setReviewDraft] = useState("");
   const [status, setStatus] = useState("Carregando seu caderno…");
   const [flashSubject, setFlashSubject] = useState("TODAS");
-  const [flashTopic, setFlashTopic] = useState("TODOS");
   const [flashPriority, setFlashPriority] = useState<"TODAS" | Priority>("TODAS");
   const [dueOnly, setDueOnly] = useState(true);
   const [revealed, setRevealed] = useState(false);
@@ -95,6 +72,8 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
   const [savingReview, setSavingReview] = useState(false);
   const [generatedBundle, setGeneratedBundle] = useState<GeneratedReview | null>(null);
   const [savingSchedule, setSavingSchedule] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
   const editorSectionRef = useRef<HTMLElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -109,9 +88,9 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
   const savingReviewRef = useRef(false);
   const draggedImageRef = useRef<HTMLElement | null>(null);
   const resizeRef = useRef<{ wrapper: HTMLElement; handle: string; startX: number; startY: number; width: number; height: number; ratio: number; lockAspect: boolean } | null>(null);
-  const stateMap = useMemo(() => new Map(data.topics.map((item) => [item.topicId, item])), [data.topics]);
-  const topicState = selectedTopic ? stateMap.get(selectedTopic.id) : undefined;
-  const topicSummaries = useMemo(() => selectedTopic ? data.summaries.filter((item) => item.topicId === selectedTopic.id) : [], [data.summaries, selectedTopic]);
+  const topicSummaries = useMemo(() => selectedSubject
+    ? data.summaries.filter((item) => subjectOwnsTopic(selectedSubject, item.topicId))
+    : [], [data.summaries, selectedSubject]);
 
   const loadData = useCallback(async () => {
     try {
@@ -127,6 +106,10 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     return () => window.clearTimeout(timer);
   }, [loadData]);
   useEffect(() => {
+    const timer = window.setTimeout(() => setSidebarCollapsed(window.localStorage.getItem("pmba-sidebar-collapsed") === "true"), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  useEffect(() => {
     if (!status) return;
     const timer = window.setTimeout(() => setStatus(""), 2000);
     return () => window.clearTimeout(timer);
@@ -134,7 +117,7 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
   useEffect(() => {
     if (view !== "topic" || !selectedTopic) return;
     const timer = window.setTimeout(() => {
-      const summaryCount = data.summaries.filter((item) => item.topicId === selectedTopic.id).length;
+      const summaryCount = selectedSubject ? data.summaries.filter((item) => subjectOwnsTopic(selectedSubject, item.topicId)).length : 0;
       const nextTitle = `Resumo ${summaryCount + 1}`;
       activeSummaryIdRef.current = null;
       summaryTitleRef.current = nextTitle;
@@ -151,7 +134,7 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     return () => window.clearTimeout(timer);
     // Reset only when navigating to a different topic, not after each data refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, selectedTopic?.id]);
+  }, [view, selectedSubject?.id, selectedTopic?.id]);
   useEffect(() => {
     if (view === "topic" && summaryEditorOpen && editorRef.current) editorRef.current.innerHTML = summaryRef.current;
   }, [view, summaryEditorOpen, activeSummaryId]);
@@ -163,10 +146,10 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     if (reload) await loadData();
     return result;
   }
-  function openSubject(subject: Subject) { setSelectedSubject(subject); setFilter("TODOS"); setView("subject"); window.scrollTo(0, 0); }
+  function openSubject(subject: Subject) { void openTopic(subject, generalTopicForSubject(subject)); }
   async function openTopic(subject: Subject, topic: Topic) {
     if (view === "topic" && summaryDirtyRef.current && selectedTopic?.id !== topic.id) {
-      setStatus("Salve o resumo atual antes de abrir outro tópico.");
+      setStatus("Salve o resumo atual antes de abrir outra matéria.");
       return;
     }
     selectedTopicIdRef.current = topic.id;
@@ -193,7 +176,6 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
       setStatus("Escreva o resumo antes de salvar.");
       return;
     }
-    const topic = selectedTopic;
     const subject = selectedSubject;
     const existingSummary = topicSummaries.find((summary) => summary.id === activeSummaryIdRef.current);
     const summaryMode = existingSummary ? "update" : "create";
@@ -206,7 +188,7 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
       try {
         const currentSummary = summaryRef.current;
         const currentTitle = summaryTitleRef.current.trim() || "Resumo";
-        const result = await send({ action: "summary", summaryMode, summaryId, summaryTitle: currentTitle, topicId: topic.id, topicName: topic.name, subjectName: subject.name, summaryHtml: currentSummary, recordActivity: true }, false) as { summary?: Summary };
+        const result = await send({ action: "summary", summaryMode, summaryId, summaryTitle: currentTitle, topicId: existingSummary?.topicId || subject.id, topicName: GENERAL_TOPIC_NAME, subjectName: subject.name, summaryHtml: currentSummary, recordActivity: true }, false) as { summary?: Summary };
         if (!result.summary) throw new Error("O servidor não confirmou o resumo salvo.");
         await loadData();
         resetSummaryDraft(`Resumo ${topicSummaries.length + (summaryMode === "create" ? 2 : 1)}`, true);
@@ -376,7 +358,88 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     selectEditorImage(wrapper);
     onEditorInput();
   }
-  async function uploadSummaryImage(file: File) {
+  function editorSelectionRange() {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection?.rangeCount) return undefined;
+    const range = selection.getRangeAt(0);
+    const container = range.commonAncestorContainer.nodeType === Node.TEXT_NODE
+      ? range.commonAncestorContainer.parentElement
+      : range.commonAncestorContainer as HTMLElement;
+    return container && editor.contains(container) ? range.cloneRange() : undefined;
+  }
+  function clipboardImageName(type: string) {
+    const extension = type === "image/jpeg" ? "jpg" : type === "image/gif" ? "gif" : type === "image/webp" ? "webp" : type === "image/avif" ? "avif" : "png";
+    return `imagem-colada-${Date.now()}.${extension}`;
+  }
+  async function imageDimensions(source: Blob | string) {
+    return new Promise<{ width: number; height: number }>((resolve, reject) => {
+      const preview = new Image();
+      const objectUrl = typeof source === "string" ? source : URL.createObjectURL(source);
+      preview.onload = () => {
+        resolve({ width: preview.naturalWidth, height: preview.naturalHeight });
+        if (typeof source !== "string") URL.revokeObjectURL(objectUrl);
+      };
+      preview.onerror = () => {
+        reject(new Error("A imagem copiada não pôde ser aberta."));
+        if (typeof source !== "string") URL.revokeObjectURL(objectUrl);
+      };
+      preview.src = objectUrl;
+    });
+  }
+  function insertStoredSummaryImage({ id, url, alt, dimensions, insertionRange }: { id: string; url: string; alt: string; dimensions: { width: number; height: number }; insertionRange?: Range }) {
+    const editor = editorRef.current;
+    if (!editor) throw new Error("O editor não está disponível.");
+    const width = Math.min(Math.max(180, dimensions.width), Math.max(180, editor.clientWidth - 32), 640);
+    const height = Math.max(100, width / Math.max(.1, dimensions.width / dimensions.height));
+    const wrapper = document.createElement("span");
+    wrapper.className = "summary-image";
+    wrapper.dataset.summaryImage = id;
+    wrapper.dataset.aspectRatio = String(dimensions.width / dimensions.height);
+    wrapper.dataset.lockAspect = "true";
+    wrapper.dataset.alignment = "center";
+    wrapper.contentEditable = "false";
+    wrapper.draggable = true;
+    wrapper.style.width = `${Math.round(width)}px`;
+    wrapper.style.height = `${Math.round(height)}px`;
+    wrapper.style.marginLeft = "auto";
+    wrapper.style.marginRight = "auto";
+    const image = document.createElement("img");
+    image.src = url;
+    image.alt = alt.slice(0, 120) || "Imagem do resumo";
+    image.draggable = false;
+    wrapper.appendChild(image);
+    (["nw", "ne", "sw", "se"] as const).forEach((corner) => {
+      const handle = document.createElement("span");
+      handle.className = `image-resize-handle ${corner}`;
+      handle.dataset.resizeHandle = corner;
+      wrapper.appendChild(handle);
+    });
+    const paragraph = document.createElement("p");
+    paragraph.appendChild(document.createElement("br"));
+    const rangeContainer = insertionRange?.commonAncestorContainer.nodeType === Node.TEXT_NODE
+      ? insertionRange.commonAncestorContainer.parentElement
+      : insertionRange?.commonAncestorContainer as HTMLElement | undefined;
+    if (insertionRange && rangeContainer && editor.contains(rangeContainer)) {
+      const fragment = document.createDocumentFragment();
+      fragment.append(wrapper, paragraph);
+      insertionRange.deleteContents();
+      insertionRange.insertNode(fragment);
+    } else {
+      editor.append(wrapper, paragraph);
+    }
+    const selection = window.getSelection();
+    if (selection) {
+      const nextRange = document.createRange();
+      nextRange.setStart(paragraph, 0);
+      nextRange.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(nextRange);
+    }
+    selectEditorImage(wrapper);
+    onEditorInput();
+  }
+  async function uploadSummaryImage(file: File, insertionRange?: Range) {
     if (!selectedTopic || !selectedSubject || uploadingImage) return;
     if (!file.type.startsWith("image/")) { setStatus("Escolha um arquivo de imagem."); return; }
     if (file.size > 8 * 1024 * 1024) { setStatus("A imagem deve ter no máximo 8 MB."); return; }
@@ -387,53 +450,16 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     setUploadingImage(true);
     setStatus("Enviando a imagem…");
     try {
-      const dimensions = await new Promise<{ width: number; height: number }>((resolve, reject) => {
-        const preview = new Image();
-        const url = URL.createObjectURL(file);
-        preview.onload = () => { resolve({ width: preview.naturalWidth, height: preview.naturalHeight }); URL.revokeObjectURL(url); };
-        preview.onerror = () => { reject(new Error("Imagem inválida")); URL.revokeObjectURL(url); };
-        preview.src = url;
-      });
+      const dimensions = await imageDimensions(file);
       const form = new FormData();
       form.append("image", file);
-      form.append("topicId", selectedTopic.id);
+      const storedSummary = topicSummaries.find((summary) => summary.id === activeSummaryIdRef.current);
+      form.append("topicId", storedSummary?.topicId || selectedSubject.id);
       form.append("summaryId", summaryId);
       const response = await fetch("/api/summary-images", { method: "POST", body: form });
       const result = await response.json().catch(() => ({})) as { id?: string; url?: string; error?: string };
       if (!response.ok || !result.id || !result.url) throw new Error(result.error || "Não foi possível enviar a imagem.");
-      const editor = editorRef.current;
-      if (!editor) throw new Error("O editor não está disponível.");
-      const width = Math.min(Math.max(180, dimensions.width), Math.max(180, editor.clientWidth - 32), 640);
-      const height = Math.max(100, width / Math.max(.1, dimensions.width / dimensions.height));
-      const wrapper = document.createElement("span");
-      wrapper.className = "summary-image";
-      wrapper.dataset.summaryImage = result.id;
-      wrapper.dataset.aspectRatio = String(dimensions.width / dimensions.height);
-      wrapper.dataset.lockAspect = "true";
-      wrapper.dataset.alignment = "center";
-      wrapper.contentEditable = "false";
-      wrapper.draggable = true;
-      wrapper.style.width = `${Math.round(width)}px`;
-      wrapper.style.height = `${Math.round(height)}px`;
-      wrapper.style.marginLeft = "auto";
-      wrapper.style.marginRight = "auto";
-      const image = document.createElement("img");
-      image.src = result.url;
-      image.alt = file.name.replace(/\.[^.]+$/, "").slice(0, 120) || "Imagem do resumo";
-      image.draggable = false;
-      wrapper.appendChild(image);
-      (["nw", "ne", "sw", "se"] as const).forEach((corner) => {
-        const handle = document.createElement("span");
-        handle.className = `image-resize-handle ${corner}`;
-        handle.dataset.resizeHandle = corner;
-        wrapper.appendChild(handle);
-      });
-      editor.appendChild(wrapper);
-      const paragraph = document.createElement("p");
-      paragraph.appendChild(document.createElement("br"));
-      editor.appendChild(paragraph);
-      selectEditorImage(wrapper);
-      onEditorInput();
+      insertStoredSummaryImage({ id: result.id, url: result.url, alt: file.name.replace(/\.[^.]+$/, ""), dimensions, insertionRange });
       setStatus("Imagem adicionada. Clique em Salvar resumo para gravar as alterações.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Não foi possível enviar a imagem agora.");
@@ -441,6 +467,58 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
       setUploadingImage(false);
       if (imageInputRef.current) imageInputRef.current.value = "";
     }
+  }
+  async function importSummaryImage(sourceUrl: string, insertionRange?: Range) {
+    if (!selectedTopic || !selectedSubject || uploadingImage) return;
+    const summaryId = activeSummaryIdRef.current || crypto.randomUUID();
+    activeSummaryIdRef.current = summaryId;
+    setActiveSummaryId(summaryId);
+    setSummaryEditorOpen(true);
+    setUploadingImage(true);
+    setStatus("Importando a imagem copiada…");
+    try {
+      if (sourceUrl.startsWith("data:") || sourceUrl.startsWith("blob:")) {
+        const sourceResponse = await fetch(sourceUrl);
+        const blob = await sourceResponse.blob();
+        const type = blob.type.startsWith("image/") ? blob.type : "image/png";
+        setUploadingImage(false);
+        await uploadSummaryImage(new File([blob], clipboardImageName(type), { type }), insertionRange);
+        return;
+      }
+      const response = await fetch("/api/summary-images", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceUrl, topicId: topicSummaries.find((summary) => summary.id === activeSummaryIdRef.current)?.topicId || selectedSubject.id, summaryId }),
+      });
+      const result = await response.json().catch(() => ({})) as { id?: string; url?: string; error?: string };
+      if (!response.ok || !result.id || !result.url) throw new Error(result.error || "Não foi possível importar a imagem copiada.");
+      const dimensions = await imageDimensions(result.url);
+      const sourceName = (() => { try { return new URL(sourceUrl).pathname.split("/").pop() || "Imagem copiada"; } catch { return "Imagem copiada"; } })();
+      insertStoredSummaryImage({ id: result.id, url: result.url, alt: sourceName.replace(/\.[^.]+$/, ""), dimensions, insertionRange });
+      setStatus("Imagem colada e salva no sistema. Clique em Salvar resumo para gravar as alterações.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Não foi possível importar a imagem copiada.");
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+  function onEditorPaste(event: React.ClipboardEvent<HTMLDivElement>) {
+    const insertionRange = editorSelectionRange();
+    const imageItem = [...event.clipboardData.items].find((item) => item.kind === "file" && item.type.startsWith("image/"));
+    const clipboardFile = imageItem?.getAsFile();
+    if (clipboardFile) {
+      event.preventDefault();
+      const file = new File([clipboardFile], clipboardFile.name || clipboardImageName(clipboardFile.type), { type: clipboardFile.type || "image/png" });
+      void uploadSummaryImage(file, insertionRange);
+      return;
+    }
+    const clipboardHtml = event.clipboardData.getData("text/html");
+    if (!clipboardHtml) return;
+    const documentCopy = new DOMParser().parseFromString(clipboardHtml, "text/html");
+    const sourceUrl = documentCopy.querySelector("img")?.getAttribute("src")?.trim();
+    if (!sourceUrl || !/^(https?:|data:image\/|blob:)/i.test(sourceUrl)) return;
+    event.preventDefault();
+    void importSummaryImage(sourceUrl, insertionRange);
   }
   function onSummaryTitleChange(value: string) {
     setSummaryTitle(value);
@@ -483,10 +561,12 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     savingSummaryRef.current = true;
     setSavingSummary(true);
     try {
+      const storedSummary = topicSummaries.find((summary) => summary.id === summaryId);
+      if (!storedSummary) throw new Error("Resumo não encontrado.");
       const response = await fetch("/api/study", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ summaryId, topicId: selectedTopic.id, topicName: selectedTopic.name, subjectName: selectedSubject.name }),
+        body: JSON.stringify({ summaryId, topicId: storedSummary.topicId, topicName: GENERAL_TOPIC_NAME, subjectName: selectedSubject.name }),
       });
       const result = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) throw new Error(result.error || "Não foi possível excluir o resumo.");
@@ -508,7 +588,9 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     setSavingReview(true);
     setStatus("Salvando a revisão aprimorada…");
     try {
-      await send({ action: "review", summaryId, topicId: selectedTopic.id, topicName: selectedTopic.name, subjectName: selectedSubject.name, reviewText: reviewDraft, generationId: generatedBundle?.generationId });
+      const storedSummary = topicSummaries.find((summary) => summary.id === summaryId);
+      if (!storedSummary) throw new Error("Resumo não encontrado.");
+      await send({ action: "review", summaryId, topicId: storedSummary.topicId, topicName: GENERAL_TOPIC_NAME, subjectName: selectedSubject.name, reviewText: reviewDraft, generationId: generatedBundle?.generationId });
       setGeneratedBundle(null);
       setStatus("Revisão salva. Abrir novamente não gera nova cobrança de IA.");
     } catch (error) { setStatus(error instanceof Error ? error.message : "Não foi possível salvar a revisão agora."); }
@@ -534,7 +616,7 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
       const response = await fetch("/api/study", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "enhanceReview", topicName: selectedTopic.name, subjectName: selectedSubject.name, summaryHtml: summaryRef.current }),
+        body: JSON.stringify({ action: "enhanceReview", topicName: GENERAL_TOPIC_NAME, subjectName: selectedSubject.name, summaryHtml: summaryRef.current }),
       });
       const result = await response.json().catch(() => ({})) as Partial<GeneratedReview> & { error?: string };
       if (!response.ok || !result.reviewText || !result.generationId || !result.model) throw new Error(result.error || "A IA não conseguiu aprimorar a revisão.");
@@ -551,12 +633,6 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
       setGeneratingReview(false);
     }
   }
-  async function toggleCompleted(completed: boolean) {
-    if (!selectedTopic || !selectedSubject) return;
-    try { await send({ action: "completed", topicId: selectedTopic.id, topicName: selectedTopic.name, subjectName: selectedSubject.name, completed }); setStatus(completed ? "Tópico concluído." : "Tópico reaberto."); }
-    catch { setStatus("Não foi possível atualizar o tópico agora."); }
-  }
-  function showFlashcards(onlyDue = true) { setDueOnly(onlyDue); setRevealed(false); setView("flashcards"); window.scrollTo(0, 0); }
   async function reviewCard(card: Flashcard, remembered: boolean) {
     try { await send({ action: "flashcard", id: card.id, remembered }, false); await loadData(); setRevealed(false); setStatus(remembered ? "Certo. Este cartão volta mais tarde." : "Tudo bem. Ele reaparece em breve."); }
     catch { setStatus("Não foi possível registrar esta revisão agora."); }
@@ -564,6 +640,13 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
 
   async function saveSchedule(nextBlocks: ScheduleBlock[], nextSettings = data.scheduleSettings || defaultScheduleSettings) {
     if (savingSchedule) return false;
+    const completeSettings: ScheduleSettings = {
+      ...defaultScheduleSettings,
+      ...nextSettings,
+      dailyMinutes: { ...defaultScheduleSettings.dailyMinutes, ...(nextSettings.dailyMinutes || {}) },
+      subjectColors: { ...defaultScheduleSettings.subjectColors, ...(nextSettings.subjectColors || {}) },
+      subjectPriorities: { ...defaultScheduleSettings.subjectPriorities, ...(nextSettings.subjectPriorities || {}) },
+    };
     const dayPositions = new Map<ScheduleDay, number>();
     const normalized = nextBlocks.map((block) => {
       const position = dayPositions.get(block.day) || 0;
@@ -572,21 +655,25 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     });
     const previousBlocks = data.scheduleBlocks;
     const previousSettings = data.scheduleSettings;
-    setData((current) => ({ ...current, scheduleBlocks: normalized, scheduleSettings: nextSettings }));
+    setData((current) => ({ ...current, scheduleBlocks: normalized, scheduleSettings: completeSettings }));
     setSavingSchedule(true);
     setStatus("Salvando o cronograma…");
     try {
       const result = await send({
         action: "scheduleSave",
         blocks: normalized,
-        availableDays: nextSettings.availableDays,
-        minutesPerDay: nextSettings.minutesPerDay,
-        includedSubjectIds: nextSettings.includedSubjectIds,
+        availableDays: completeSettings.availableDays,
+        minutesPerDay: completeSettings.minutesPerDay,
+        dailyMinutes: completeSettings.dailyMinutes,
+        includedSubjectIds: completeSettings.includedSubjectIds,
+        subjectColors: completeSettings.subjectColors,
+        subjectPriorities: completeSettings.subjectPriorities,
+        sessionMinutes: completeSettings.sessionMinutes,
       }, false) as { scheduleBlocks?: ScheduleBlock[]; scheduleSettings?: ScheduleSettings };
       setData((current) => ({
         ...current,
         scheduleBlocks: result.scheduleBlocks || normalized,
-        scheduleSettings: result.scheduleSettings || nextSettings,
+        scheduleSettings: result.scheduleSettings || completeSettings,
       }));
       setStatus("Cronograma salvo.");
       return true;
@@ -599,88 +686,24 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     }
   }
 
-  async function generateSchedule(days: ScheduleDay[], minutesPerDay: number, subjectIds: string[]) {
-    if (!days.length || !subjectIds.length) return false;
-    const blocks: ScheduleBlock[] = [];
-    let subjectCursor = 0;
-    days.forEach((day) => {
-      const blocksPerDay = Math.min(subjectIds.length, Math.max(1, Math.round(minutesPerDay / 60)));
-      const baseDuration = Math.max(30, Math.floor(minutesPerDay / blocksPerDay / 30) * 30);
-      let remaining = Math.max(0, minutesPerDay - baseDuration * blocksPerDay);
-      let startMinutes = minutesPerDay >= 360 ? 8 * 60 : 18 * 60;
-      for (let position = 0; position < blocksPerDay; position += 1) {
-        const extra = Math.min(30, remaining);
-        const durationMinutes = baseDuration + extra;
-        remaining -= extra;
-        blocks.push({
-          id: crypto.randomUUID(),
-          day,
-          subjectId: subjectIds[subjectCursor % subjectIds.length],
-          startMinutes,
-          durationMinutes,
-          position,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
-        subjectCursor += 1;
-        startMinutes += durationMinutes;
-      }
-    });
-    return saveSchedule(blocks, { availableDays: days, minutesPerDay, includedSubjectIds: subjectIds, updatedAt: "" });
-  }
-
-  function updateScheduleBlock(id: string, patch: Partial<Pick<ScheduleBlock, "day" | "subjectId" | "startMinutes" | "durationMinutes">>) {
-    const next = data.scheduleBlocks.map((block) => block.id === id ? { ...block, ...patch } : block);
-    void saveSchedule(next);
-  }
-
-  function addScheduleBlock(day: ScheduleDay) {
-    const dayBlocks = data.scheduleBlocks.filter((block) => block.day === day).sort((a, b) => a.position - b.position);
-    const last = dayBlocks.at(-1);
-    const startMinutes = Math.min(last ? last.startMinutes + last.durationMinutes : 18 * 60, 23 * 60);
-    const subjectId = data.scheduleSettings?.includedSubjectIds[0] || curriculum[0].id;
-    const next = [...data.scheduleBlocks, {
-      id: crypto.randomUUID(),
-      day,
-      subjectId,
-      startMinutes,
-      durationMinutes: 60,
-      position: dayBlocks.length,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }];
-    void saveSchedule(next);
-  }
-
-  function deleteScheduleBlock(id: string) {
-    void saveSchedule(data.scheduleBlocks.filter((block) => block.id !== id));
-  }
-
-  function moveScheduleBlock(id: string, direction: -1 | 1) {
-    const current = data.scheduleBlocks.find((block) => block.id === id);
-    if (!current) return;
-    const dayBlocks = data.scheduleBlocks.filter((block) => block.day === current.day).sort((a, b) => a.position - b.position);
-    const index = dayBlocks.findIndex((block) => block.id === id);
-    const target = index + direction;
-    if (target < 0 || target >= dayBlocks.length) return;
-    [dayBlocks[index], dayBlocks[target]] = [dayBlocks[target], dayBlocks[index]];
-    const order = new Map(dayBlocks.map((block, position) => [block.id, position]));
-    const next = data.scheduleBlocks.map((block) => block.day === current.day ? { ...block, position: order.get(block.id) || 0 } : block)
-      .sort((a, b) => scheduleDays.findIndex((day) => day.id === a.day) - scheduleDays.findIndex((day) => day.id === b.day) || a.position - b.position);
-    void saveSchedule(next);
-  }
-
-  const totalTopics = allTopics.length;
-  const studiedTopicIds = new Set(data.summaries.filter((summary) => stripHtml(summary.contentHtml).trim()).map((summary) => summary.topicId));
-  data.topics.forEach((topic) => { if (stripHtml(topic.summaryHtml).trim()) studiedTopicIds.add(topic.topicId); });
-  const studied = studiedTopicIds.size;
-  const completed = data.topics.filter((item) => item.completed).length;
+  const totalSubjects = curriculum.length;
+  const studiedSubjectIds = new Set<string>();
+  data.summaries.forEach((summary) => {
+    if (!stripHtml(summary.contentHtml).trim()) return;
+    const subject = findSubjectByTopicId(summary.topicId);
+    if (subject) studiedSubjectIds.add(subject.id);
+  });
+  data.topics.forEach((topic) => {
+    if (!stripHtml(topic.summaryHtml).trim()) return;
+    const subject = findSubjectByTopicId(topic.topicId);
+    if (subject) studiedSubjectIds.add(subject.id);
+  });
+  const subjectSummaryCounts = new Map(curriculum.map((subject) => [subject.id, data.summaries.filter((summary) => subjectOwnsTopic(subject, summary.topicId)).length]));
+  const studied = studiedSubjectIds.size;
   const summaryCount = data.summaries.length;
   const reviews = data.summaries.filter((item) => item.reviewText?.trim()).length;
-  const dueCards = data.flashcards.filter((card) => new Date(card.dueAt) <= new Date());
-  const reviewedToday = data.flashcards.filter((card) => isToday(card.lastReviewedAt)).length;
-  const progress = Math.round((studied / totalTopics) * 100);
-  const filteredCards = data.flashcards.filter((card) => (!dueOnly || new Date(card.dueAt) <= new Date()) && (flashSubject === "TODAS" || card.subjectName === flashSubject) && (flashTopic === "TODOS" || card.topicId === flashTopic) && (flashPriority === "TODAS" || card.priority === flashPriority));
+  const progress = Math.round((studied / totalSubjects) * 100);
+  const filteredCards = data.flashcards.filter((card) => (!dueOnly || new Date(card.dueAt) <= new Date()) && (flashSubject === "TODAS" || card.subjectName === flashSubject) && (flashPriority === "TODAS" || card.priority === flashPriority));
   const currentCard = filteredCards[0];
 
   useEffect(() => {
@@ -693,25 +716,50 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     return () => lifecycle.abort();
   }, []);
 
-  return <div className="app-shell">
-    <aside className="desktop-sidebar"><button className="brand" onClick={() => setView("dashboard")} aria-label="Voltar ao início"><img src="/pmba-logo-transparent.png" alt="Polícia Militar da Bahia" /></button><nav><NavButton active={view === "dashboard"} icon={<Home />} label="Início" onClick={() => setView("dashboard")} /><NavButton active={["subjects", "subject", "topic"].includes(view)} icon={<BookOpen />} label="Matérias" onClick={() => setView("subjects")} /><NavButton active={view === "errors"} icon={<NotebookPen />} label="Caderno de erros" badge={data.errorNotes.length} onClick={() => setView("errors")} /><NavButton active={view === "schedule"} icon={<CalendarDays />} label="Cronograma" onClick={() => setView("schedule")} /><NavButton active={view === "flashcards"} icon={<Layers3 />} label="Flashcards" badge={dueCards.length} onClick={() => showFlashcards(true)} />{currentUser.role === "admin" && <NavButton active={view === "admin"} icon={<Shield />} label="Administração" onClick={() => setView("admin")} />}</nav><div className="sidebar-account"><strong>{currentUser.name}</strong><span>{currentUser.role === "admin" ? "Administrador" : "Usuário"}</span><button type="button" onClick={onLogout}><LogOut /> Sair</button></div></aside>
-    <main className="main-content"><div className="account-strip"><div className="account-identity"><img src="/pmba-logo-transparent.png" alt="Polícia Militar da Bahia" /><strong>{currentUser.name}</strong></div><button type="button" onClick={onLogout}><LogOut /> Sair</button></div>{status && <div className="status-line" role="status">{status}</div>}
-      {view === "dashboard" && <Dashboard progress={progress} studied={studied} completed={completed} totalTopics={totalTopics} summaries={summaryCount} reviews={reviews} dueCards={dueCards.length} flashcards={data.flashcards.length} reviewedToday={reviewedToday} activities={data.activities} studiedTopicIds={studiedTopicIds} onSubject={openSubject} onFlashcards={() => showFlashcards(true)} />}
-      {view === "subjects" && <Subjects studiedTopicIds={studiedTopicIds} onOpen={openSubject} />}
-      {view === "subject" && selectedSubject && <SubjectView subject={selectedSubject} stateMap={stateMap} summaries={data.summaries} filter={filter} setFilter={setFilter} onBack={() => setView("subjects")} onTopic={(topic) => openTopic(selectedSubject, topic)} />}
-      {view === "topic" && selectedSubject && selectedTopic && <TopicView subject={selectedSubject} topic={selectedTopic} state={topicState} summaries={topicSummaries} activeSummaryId={activeSummaryId} summaryTitle={summaryTitle} savingSummary={savingSummary} editorOpen={summaryEditorOpen} setEditorOpen={setSummaryEditorOpen} uploadingImage={uploadingImage} selectedImage={selectedImage} editorRef={editorRef} editorSectionRef={editorSectionRef} imageInputRef={imageInputRef} reviewDraft={reviewDraft} setReviewDraft={(value) => { setReviewDraft(value); setGeneratedBundle(null); }} generatedReview={Boolean(generatedBundle)} generatingReview={generatingReview} savingReview={savingReview} onBack={() => { selectedTopicIdRef.current = null; summaryDirtyRef.current = false; setView("subject"); }} onSelectSummary={(summary) => void selectSummary(summary)} onNewSummary={() => void newSummary()} onDeleteSummary={(summaryId) => void deleteSummary(summaryId)} onSummaryTitleChange={onSummaryTitleChange} onEditorInput={onEditorInput} onEditorClick={onEditorClick} onImageResizeStart={onImageResizeStart} onImageResizeMove={onImageResizeMove} onImageResizeEnd={onImageResizeEnd} onImageDragStart={onImageDragStart} onImageDragOver={onImageDragOver} onImageDrop={onImageDrop} onUploadImage={(file) => void uploadSummaryImage(file)} onChangeImageSize={changeImageSize} onToggleImageAspect={toggleImageAspect} onAlignImage={alignImage} onRemoveImage={removeSelectedImage} onFormat={(command, value) => { editorRef.current?.focus(); document.execCommand(command, false, value); onEditorInput(); }} onSave={() => void saveSummary()} onGenerate={() => void generateReviewWithAi()} onSaveReview={() => void saveReview()} onToggle={toggleCompleted} />}
-      {view === "errors" && <ErrorNotebook notes={data.errorNotes} cards={data.flashcards} onChanged={loadData} onStatus={setStatus} />}
-      {view === "schedule" && <ScheduleView blocks={data.scheduleBlocks} settings={data.scheduleSettings || defaultScheduleSettings} saving={savingSchedule} onGenerate={generateSchedule} onUpdate={updateScheduleBlock} onAdd={addScheduleBlock} onDelete={deleteScheduleBlock} onMove={moveScheduleBlock} />}
-      {view === "flashcards" && <FlashcardsView cards={data.flashcards} filtered={filteredCards} current={currentCard} revealed={revealed} setRevealed={setRevealed} dueOnly={dueOnly} setDueOnly={setDueOnly} subject={flashSubject} setSubject={(value) => { setFlashSubject(value); setFlashTopic("TODOS"); setRevealed(false); }} topic={flashTopic} setTopic={(value) => { setFlashTopic(value); setRevealed(false); }} priority={flashPriority} setPriority={(value) => { setFlashPriority(value); setRevealed(false); }} onReview={reviewCard} />}
+  const toggleSidebar = () => setSidebarCollapsed((current) => {
+    const next = !current;
+    window.localStorage.setItem("pmba-sidebar-collapsed", String(next));
+    return next;
+  });
+  const openView = (nextView: View) => { setView(nextView); setMobileMenuOpen(false); window.scrollTo(0, 0); };
+
+  const navigation = (compact = false) => <nav aria-label="Navegação principal">
+    <NavButton active={view === "dashboard"} icon={<Home />} label="Início" onClick={() => openView("dashboard")} />
+    <NavButton active={["subjects", "topic"].includes(view)} icon={<BookOpen />} label="Matérias" onClick={() => openView("subjects")} />
+    <NavButton active={view === "errors"} icon={<NotebookPen />} label="Caderno de erros" onClick={() => openView("errors")} />
+    <NavButton active={view === "schedule"} icon={<CalendarDays />} label="Cronograma" onClick={() => openView("schedule")} />
+    <NavButton active={view === "writing"} icon={<FilePenLine />} label="Redação" onClick={() => openView("writing")} />
+    {currentUser.role === "admin" && <NavButton active={view === "admin"} icon={<UserRoundCog />} label="Administração" onClick={() => openView("admin")} />}
+    {compact && <span className="mobile-menu-divider" />}
+  </nav>;
+
+  return <div className={sidebarCollapsed ? "app-shell sidebar-collapsed" : "app-shell"}>
+    <aside className="desktop-sidebar">
+      <div className="sidebar-brand-row"><button className="brand" onClick={() => openView("dashboard")} aria-label="Voltar ao início"><img src="/pmba-logo-transparent.png" alt="Polícia Militar da Bahia" /></button><button className="sidebar-toggle" type="button" onClick={toggleSidebar} title={sidebarCollapsed ? "Expandir menu" : "Recolher menu"} aria-label={sidebarCollapsed ? "Expandir menu lateral" : "Recolher menu lateral"}>{sidebarCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}</button></div>
+      {navigation()}
+      <div className="sidebar-account">
+        <strong>{currentUser.name}</strong>
+        <span>{currentUser.role === "admin" ? "Administrador" : "Usuário"}</span>
+        <button type="button" onClick={onLogout} title="Sair"><LogOut /> <span>Sair</span></button>
+      </div>
+    </aside>
+    <main className="main-content"><div className="account-strip"><button className="mobile-menu-trigger" type="button" onClick={() => setMobileMenuOpen(true)} aria-label="Abrir menu"><Menu /></button><div className="account-identity"><img src="/pmba-logo-transparent.png" alt="" /><strong>{currentUser.name}</strong></div><button type="button" onClick={onLogout}><LogOut /> Sair</button></div>{status && <div className="status-line" role="status">{status}</div>}
+      {view === "dashboard" && <Dashboard progress={progress} studied={studied} totalSubjects={totalSubjects} summaries={summaryCount} reviews={reviews} flashcards={data.flashcards.length} scheduleBlocks={data.scheduleBlocks} activities={data.activities} subjectSummaryCounts={subjectSummaryCounts} onSubject={openSubject} onSchedule={() => openView("schedule")} />}
+      {view === "subjects" && <Subjects subjectSummaryCounts={subjectSummaryCounts} onOpen={openSubject} />}
+      {view === "topic" && selectedSubject && selectedTopic && <TopicView subject={selectedSubject} summaries={topicSummaries} activeSummaryId={activeSummaryId} summaryTitle={summaryTitle} savingSummary={savingSummary} editorOpen={summaryEditorOpen} setEditorOpen={setSummaryEditorOpen} uploadingImage={uploadingImage} selectedImage={selectedImage} editorRef={editorRef} editorSectionRef={editorSectionRef} imageInputRef={imageInputRef} reviewDraft={reviewDraft} setReviewDraft={(value) => { setReviewDraft(value); setGeneratedBundle(null); }} generatedReview={Boolean(generatedBundle)} generatingReview={generatingReview} savingReview={savingReview} onBack={() => { selectedTopicIdRef.current = null; summaryDirtyRef.current = false; setView("subjects"); }} onSelectSummary={(summary) => void selectSummary(summary)} onNewSummary={() => void newSummary()} onDeleteSummary={(summaryId) => void deleteSummary(summaryId)} onSummaryTitleChange={onSummaryTitleChange} onEditorInput={onEditorInput} onEditorPaste={onEditorPaste} onEditorClick={onEditorClick} onImageResizeStart={onImageResizeStart} onImageResizeMove={onImageResizeMove} onImageResizeEnd={onImageResizeEnd} onImageDragStart={onImageDragStart} onImageDragOver={onImageDragOver} onImageDrop={onImageDrop} onUploadImage={(file) => void uploadSummaryImage(file)} onChangeImageSize={changeImageSize} onToggleImageAspect={toggleImageAspect} onAlignImage={alignImage} onRemoveImage={removeSelectedImage} onFormat={(command, value) => { editorRef.current?.focus(); document.execCommand(command, false, value); onEditorInput(); }} onSave={() => void saveSummary()} onGenerate={() => void generateReviewWithAi()} onSaveReview={() => void saveReview()} />}
+      {view === "errors" && <RegisteredQuestions legacyNotes={data.errorNotes} onStatus={setStatus} onSessionExpired={onSessionExpired} />}
+      {view === "schedule" && <ScheduleView blocks={data.scheduleBlocks} settings={data.scheduleSettings || defaultScheduleSettings} saving={savingSchedule} onSave={saveSchedule} />}
+      {view === "flashcards" && <FlashcardsView cards={data.flashcards} filtered={filteredCards} current={currentCard} revealed={revealed} setRevealed={setRevealed} dueOnly={dueOnly} setDueOnly={setDueOnly} subject={flashSubject} setSubject={(value) => { setFlashSubject(value); setRevealed(false); }} priority={flashPriority} setPriority={(value) => { setFlashPriority(value); setRevealed(false); }} onReview={reviewCard} />}
+      {view === "writing" && <WritingModule onStatus={setStatus} />}
       {view === "admin" && currentUser.role === "admin" && <AdminPanel currentUser={currentUser} onUserUpdated={onUserUpdated} />}
     </main>
-    <nav className="mobile-nav" aria-label="Navegação principal"><NavButton active={view === "dashboard"} icon={<Home />} label="Início" onClick={() => setView("dashboard")} /><NavButton active={["subjects", "subject", "topic"].includes(view)} icon={<BookOpen />} label="Matérias" onClick={() => setView("subjects")} /><NavButton active={view === "errors"} icon={<NotebookPen />} label="Erros" badge={data.errorNotes.length} onClick={() => setView("errors")} /><NavButton active={view === "schedule"} icon={<CalendarDays />} label="Agenda" onClick={() => setView("schedule")} /><NavButton active={view === "flashcards"} icon={<Layers3 />} label="Cards" badge={dueCards.length} onClick={() => showFlashcards(true)} />{currentUser.role === "admin" && <NavButton active={view === "admin"} icon={<Shield />} label="Admin" onClick={() => setView("admin")} />}</nav>
+    {mobileMenuOpen && <div className="mobile-sidebar-layer" role="presentation" onClick={() => setMobileMenuOpen(false)}><aside className="mobile-sidebar" role="dialog" aria-modal="true" aria-label="Menu de navegação" onClick={(event) => event.stopPropagation()}><div className="mobile-sidebar-header"><img src="/pmba-logo-transparent.png" alt="Polícia Militar da Bahia" /><button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Fechar menu"><X /></button></div>{navigation(true)}<div className="sidebar-account"><strong>{currentUser.name}</strong><span>{currentUser.role === "admin" ? "Administrador" : "Usuário"}</span><button type="button" onClick={onLogout}><LogOut /> <span>Sair</span></button></div></aside></div>}
   </div>;
 }
 
-type AdminStats = { progress: number; studiedTopics: number; completedTopics: number; summaries: number; reviews: number; flashcards: number; reviewedFlashcards: number; totalSeconds: number };
+type AdminStats = { progress: number; studiedSubjects: number; summaries: number; reviews: number; flashcards: number; reviewedFlashcards: number; totalSeconds: number };
 type AdminUser = { id: string; name: string; email: string; role: "admin" | "user"; status: "PENDING" | "ACTIVE" | "BLOCKED"; emailVerifiedAt: string | null; mustChangePassword: boolean; createdAt: string; lastAccessAt: string | null; stats: AdminStats };
-type AdminDetail = AdminUser & { subjectProgress: Array<{ id: string; name: string; studied: number; total: number; seconds: number }>; recentActivities: Activity[]; scheduleBlocks: ScheduleBlock[]; dueFlashcards: number };
+type AdminDetail = AdminUser & { subjectProgress: Array<{ id: string; name: string; summaryCount: number; seconds: number }>; recentActivities: Activity[]; scheduleBlocks: ScheduleBlock[]; dueFlashcards: number };
 
 function adminDate(value: string | null) {
   if (!value) return "Nunca";
@@ -898,14 +946,14 @@ function AdminPanel({ currentUser, onUserUpdated }: { currentUser: SessionUser; 
             <div><Button variant="outline" disabled={busy} onClick={() => setShowPasswordReset(false)}>Cancelar</Button><Button disabled={busy} onClick={() => void resetPassword(selected)}>Salvar senha temporária</Button></div>
           </div>}
           <div className="admin-stat-grid">
-            <Stat icon={<BookOpen />} label="Progresso geral" value={`${selected.stats.progress}%`} sub={`${selected.stats.studiedTopics} tópicos estudados`} />
+            <Stat icon={<BookOpen />} label="Progresso geral" value={`${selected.stats.progress}%`} sub={`${selected.stats.studiedSubjects} matérias estudadas`} />
             <Stat icon={<FileText />} label="Resumos" value={String(selected.stats.summaries)} sub={`${selected.stats.reviews} revisões`} />
             <Stat icon={<Layers3 />} label="Flashcards" value={String(selected.stats.flashcards)} sub={`${selected.dueFlashcards} para revisar`} />
             <Stat icon={<Clock3 />} label="Horas estudadas" value={formatDuration(Math.round(selected.stats.totalSeconds / 60))} sub={`${formatDuration(scheduleMinutes)} planejadas/semana`} />
           </div>
           <div className="admin-detail-columns">
-            <div><p className="kicker">MATÉRIAS</p><h3>Progresso individual</h3><div className="admin-subjects">{selected.subjectProgress.map((subject) => { const value = Math.round(subject.studied / subject.total * 100); return <div key={subject.id}><span><b>{subject.name}</b><small>{subject.studied}/{subject.total} • {formatDuration(Math.round(subject.seconds / 60))}</small></span><Progress value={value} /></div>; })}</div></div>
-            <div><p className="kicker">ATIVIDADE</p><h3>Últimos passos</h3>{selected.recentActivities.length ? <div className="activity-list compact">{selected.recentActivities.map((activity) => <div key={activity.id}><span className="activity-dot" /><p><b>{activity.type}</b><span>{activity.topicName}</span><small>{activity.subjectName}</small></p></div>)}</div> : <div className="empty-state"><FileText /><p>Nenhuma atividade ainda.</p></div>}</div>
+            <div><p className="kicker">MATÉRIAS</p><h3>Resumos por matéria</h3><div className="admin-subjects">{selected.subjectProgress.map((subject) => <div key={subject.id}><span><b>{subject.name}</b><small>{subject.summaryCount} {subject.summaryCount === 1 ? "resumo" : "resumos"} • {formatDuration(Math.round(subject.seconds / 60))}</small></span><Progress value={subject.summaryCount ? 100 : 0} /></div>)}</div></div>
+            <div><p className="kicker">ATIVIDADE</p><h3>Últimos passos</h3>{selected.recentActivities.length ? <div className="activity-list compact">{selected.recentActivities.map((activity) => <div key={activity.id}><span className="activity-dot" /><p><b>{activity.type}</b><small>{activity.subjectName}</small></p></div>)}</div> : <div className="empty-state"><FileText /><p>Nenhuma atividade ainda.</p></div>}</div>
           </div>
         </> : <div className="admin-empty"><Users /><h2>Selecione um usuário</h2><p>Abra uma conta para acompanhar progresso, resumos, revisões, flashcards e cronograma.</p></div>}
       </section>
@@ -931,49 +979,163 @@ function AdminPanel({ currentUser, onUserUpdated }: { currentUser: SessionUser; 
 }
 
 function NavButton({ active, icon, label, badge, onClick }: { active: boolean; icon: React.ReactNode; label: string; badge?: number; onClick: () => void }) {
-  return <button className={active ? "nav-button active" : "nav-button"} onClick={onClick}><span className="nav-icon">{icon}{badge ? <i>{badge}</i> : null}</span><span>{label}</span></button>;
+  return <button className={active ? "nav-button active" : "nav-button"} onClick={onClick} title={label} aria-label={label}><span className="nav-icon">{icon}{badge ? <i>{badge}</i> : null}</span><span>{label}</span></button>;
 }
 
-function Dashboard(props: { progress: number; studied: number; completed: number; totalTopics: number; summaries: number; reviews: number; dueCards: number; flashcards: number; reviewedToday: number; activities: Activity[]; studiedTopicIds: Set<string>; onSubject: (subject: Subject) => void; onFlashcards: () => void }) {
-  return <div className="page dashboard-page"><header className="page-header"><div><p className="eyebrow">SEU CADERNO DIGITAL</p><h1>Bom estudo.</h1><p>Um passo por vez, direto pelo edital.</p></div></header><section className="dashboard-grid"><div className="progress-card"><div className="progress-ring" style={{ "--progress": `${props.progress * 3.6}deg` } as React.CSSProperties}><div><strong>{props.progress}%</strong><span>PROGRESSO</span></div></div><div><p className="kicker">VISÃO GERAL</p><h2>{props.studied === 0 ? "Seu edital começa aqui" : `${props.studied} tópicos estudados`}</h2><p>O progresso aumenta quando você salva ao menos um resumo no tópico.</p></div></div><div className="stat-grid"><Stat icon={<BookOpen />} label="Tópicos estudados" value={`${props.studied} / ${props.totalTopics}`} /><Stat icon={<FileText />} label="Resumos criados" value={String(props.summaries)} /><Stat icon={<Sparkles />} label="Revisões salvas" value={String(props.reviews)} /><Stat icon={<CheckCircle2 />} label="Tópicos concluídos" value={String(props.completed)} /></div><button className="flashcard-summary" onClick={props.onFlashcards}><div><span className="mini-icon"><Layers3 /></span><p>FLASHCARDS PARA REVISAR</p><strong>{props.dueCards}</strong></div><div className="flash-stats"><span><b>{props.flashcards}</b> criados</span><span><b>{props.reviewedToday}</b> revisados hoje</span><ChevronRight /></div></button></section><div className="dashboard-columns"><section><div className="section-heading"><div><p className="kicker">POR MATÉRIA</p><h2>Seu avanço no edital</h2></div></div><div className="subject-progress-list">{curriculum.map((subject) => { const done = subject.topics.filter((topic) => props.studiedTopicIds.has(topic.id)).length; const value = Math.round(done / subject.topics.length * 100); return <button key={subject.id} onClick={() => props.onSubject(subject)}><div><span>{subject.name}</span><b>{value}%</b></div><Progress value={value} /><small>{done}/{subject.topics.length} com resumo</small></button>; })}</div></section><section className="recent-section"><p className="kicker">ATIVIDADE RECENTE</p><h2>Últimos passos</h2>{props.activities.length ? <div className="activity-list">{props.activities.slice(0, 5).map((activity) => <div key={activity.id}><span className="activity-dot" /><p><b>{activity.type}</b><span>{activity.topicName}</span><small>{activity.subjectName}</small></p></div>)}</div> : <div className="empty-state"><FileText /><p>Suas atividades aparecerão aqui.</p></div>}</section></div></div>;
+function TodayScheduleBlock({ blocks, onOpen }: { blocks: ScheduleBlock[]; onOpen: () => void }) {
+  const [today, setToday] = useState<Date | null>(null);
+  useEffect(() => {
+    let timer: number;
+    function updateDate() {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setToday(now);
+      const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = window.setTimeout(updateDate, tomorrow.getTime() - now.getTime() + 100);
+    }
+    updateDate();
+    document.addEventListener("visibilitychange", updateDate);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", updateDate); };
+  }, []);
+  const day = today ? scheduleDays[(today.getDay() + 6) % 7].id : null;
+  const subjects = [...new Set(blocks.filter((block) => block.day === day).sort((a, b) => a.position - b.position || a.startMinutes - b.startMinutes).map((block) => curriculum.find((subject) => subject.id === block.subjectId)?.name).filter((name): name is string => Boolean(name)))];
+  return <button type="button" className="flashcard-summary today-schedule-summary" onClick={onOpen}>
+    <span className="today-schedule-top"><span className="today-schedule-icon"><CalendarDays /></span><span className="today-schedule-heading"><span className="today-schedule-label">SEU PLANO DE ESTUDOS</span><strong>Matérias de hoje</strong></span>{today && subjects.length > 0 && <span className="today-schedule-count">{subjects.length} {subjects.length === 1 ? "matéria" : "matérias"}</span>}</span>
+    <span className="today-schedule-subjects">{today ? (subjects.length ? subjects.map((subject) => <span className="today-schedule-subject" key={subject}>{subject}</span>) : <span className="today-schedule-empty">Nenhuma matéria programada para hoje.</span>) : <span className="today-schedule-empty">Carregando cronograma…</span>}</span>
+    <span className="today-schedule-link">Ver cronograma <ChevronRight /></span>
+  </button>;
+}
+
+function Dashboard(props: { progress: number; studied: number; totalSubjects: number; summaries: number; reviews: number; flashcards: number; scheduleBlocks: ScheduleBlock[]; activities: Activity[]; subjectSummaryCounts: Map<string, number>; onSubject: (subject: Subject) => void; onSchedule: () => void }) {
+  return <div className="page dashboard-page"><header className="page-header"><div><p className="eyebrow">SEU CADERNO DIGITAL</p><h1>Bom estudo.</h1><p>Um passo por vez, direto pelo edital.</p></div></header><section className="dashboard-grid"><div className="progress-card"><div className="progress-ring" style={{ "--progress": `${props.progress * 3.6}deg`, background: "conic-gradient(#25a66a var(--progress), #dfeaf7 0)" } as React.CSSProperties}><div><strong>{props.progress}%</strong><span>PROGRESSO</span></div></div><div><p className="kicker">VISÃO GERAL</p><h2>{props.studied === 0 ? "Seu edital começa aqui" : `${props.studied} matérias estudadas`}</h2><p>O progresso aumenta quando você salva ao menos um resumo na matéria.</p></div></div><div className="stat-grid"><Stat icon={<BookOpen />} label="Matérias estudadas" value={`${props.studied} / ${props.totalSubjects}`} /><Stat icon={<FileText />} label="Resumos criados" value={String(props.summaries)} /><ErrorReviewReminder /></div><TodayScheduleBlock blocks={props.scheduleBlocks} onOpen={props.onSchedule} /></section><div className="dashboard-columns"><section><div className="section-heading"><div><p className="kicker">POR MATÉRIA</p><h2>Seus resumos</h2></div></div><div className="subject-progress-list">{curriculum.map((subject) => { const count = props.subjectSummaryCounts.get(subject.id) || 0; const value = count ? 100 : 0; return <button key={subject.id} onClick={() => props.onSubject(subject)}><div><span>{subject.name}</span><b>{count}</b></div><Progress className={dashboardStyles.subjectProgress} value={value} /><small>{count ? `${count} ${count === 1 ? "resumo salvo" : "resumos salvos"}` : "Nenhum resumo salvo"}</small></button>; })}</div></section><section className="recent-section"><p className="kicker">ATIVIDADE RECENTE</p><h2>Últimos passos</h2>{props.activities.length ? <div className="activity-list">{props.activities.slice(0, 5).map((activity) => <div key={activity.id}><span className="activity-dot" /><p><b>{activity.type}</b><small>{activity.subjectName}</small></p></div>)}</div> : <div className="empty-state"><FileText /><p>Suas atividades aparecerão aqui.</p></div>}</section></div></div>;
 }
 
 function Stat({ icon, label, value, sub }: { icon: React.ReactNode; label: string; value: string; sub?: string }) { return <div className="stat"><span>{icon}</span><p>{label}</p><strong>{value}</strong>{sub && <small>{sub}</small>}</div>; }
 
-function Subjects({ studiedTopicIds, onOpen }: { studiedTopicIds: Set<string>; onOpen: (subject: Subject) => void }) {
-  return <div className="page"><header className="page-header compact"><div><p className="eyebrow">EDITAL VERTICALIZADO</p><h1>Matérias</h1><p>Todos os 107 tópicos, na ordem original do PDF.</p></div></header><div className="subjects-grid">{curriculum.map((subject, index) => { const done = subject.topics.filter((topic) => studiedTopicIds.has(topic.id)).length; const value = Math.round(done / subject.topics.length * 100); return <button key={subject.id} className="subject-card" onClick={() => onOpen(subject)}><span className="subject-number">{pad(index + 1)}</span><div><h2>{subject.name}</h2><p>{done} de {subject.topics.length} com resumo</p><Progress value={value} /></div><ChevronRight /></button>; })}</div></div>;
-}
-
-function SubjectView({ subject, stateMap, summaries, filter, setFilter, onBack, onTopic }: { subject: Subject; stateMap: Map<string, TopicState>; summaries: Summary[]; filter: TopicFilter; setFilter: (value: TopicFilter) => void; onBack: () => void; onTopic: (topic: Topic) => void }) {
-  const hasSummary = (topicId: string) => summaries.some((summary) => summary.topicId === topicId && stripHtml(summary.contentHtml).trim()) || Boolean(stripHtml(stateMap.get(topicId)?.summaryHtml || "").trim());
-  const done = subject.topics.filter((topic) => hasSummary(topic.id)).length;
-  const shown = subject.topics.filter((topic) => filter === "TODOS" || filter === topic.priority || (filter === "COM RESUMO" && hasSummary(topic.id)) || (filter === "SEM RESUMO" && !hasSummary(topic.id)));
-  const filters: TopicFilter[] = ["TODOS", "ALTA", "MÉDIA", "BAIXA", "COM RESUMO", "SEM RESUMO"];
-  return <div className="page"><button className="back-button" onClick={onBack}><ArrowLeft /> Matérias</button><header className="subject-header"><div><p className="eyebrow">MATÉRIA</p><h1>{subject.name}</h1><p>{done}/{subject.topics.length} tópicos com resumo</p></div><div className="subject-percent"><strong>{Math.round(done / subject.topics.length * 100)}%</strong><Progress value={done / subject.topics.length * 100} /></div></header><div className="filter-row">{filters.map((item) => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item}</button>)}</div><div className="topic-list">{shown.map((topic) => { const state = stateMap.get(topic.id); const summaryTotal = summaries.filter((item) => item.topicId === topic.id).length; const studied = hasSummary(topic.id); return <button key={topic.id} className="topic-row" onClick={() => onTopic(topic)}><span className={studied ? "topic-check done" : "topic-check"}>{studied && <Check />}</span><div><p>{topic.name}</p><span className={priorityClass(topic.priority)}>{topic.priority}</span><small>{summaryTotal ? `${summaryTotal} ${summaryTotal === 1 ? "resumo salvo" : "resumos salvos"}` : state?.summaryHtml ? "1 resumo salvo" : "Sem resumo"}</small></div><ChevronRight /></button>; })}</div></div>;
+function Subjects({ subjectSummaryCounts, onOpen }: { subjectSummaryCounts: Map<string, number>; onOpen: (subject: Subject) => void }) {
+  return <div className="page"><header className="page-header compact"><div><p className="eyebrow">RESUMOS POR MATÉRIA</p><h1>Matérias</h1><p>Escolha a matéria. O título de cada resumo identifica o conteúdo estudado.</p></div></header><div className="subjects-grid">{curriculum.map((subject, index) => { const count = subjectSummaryCounts.get(subject.id) || 0; return <button key={subject.id} className="subject-card" onClick={() => onOpen(subject)}><span className="subject-number">{pad(index + 1)}</span><div><h2>{subject.name}</h2><p>{count ? `${count} ${count === 1 ? "resumo salvo" : "resumos salvos"}` : "Nenhum resumo salvo"}</p><Progress value={count ? 100 : 0} /></div><ChevronRight /></button>; })}</div></div>;
 }
 
 type TopicViewProps = {
-  subject: Subject; topic: Topic; state?: TopicState; summaries: Summary[]; activeSummaryId: string | null; summaryTitle: string;
+  subject: Subject; summaries: Summary[]; activeSummaryId: string | null; summaryTitle: string;
   savingSummary: boolean; editorOpen: boolean; setEditorOpen: (value: boolean) => void; uploadingImage: boolean;
   selectedImage: SelectedImage | null; editorRef: React.RefObject<HTMLDivElement | null>; editorSectionRef: React.RefObject<HTMLElement | null>;
   imageInputRef: React.RefObject<HTMLInputElement | null>; reviewDraft: string; setReviewDraft: (value: string) => void;
   generatedReview: boolean; generatingReview: boolean; savingReview: boolean;
   onBack: () => void; onSelectSummary: (summary: Summary) => void; onNewSummary: () => void; onDeleteSummary: (summaryId: string) => void;
-  onSummaryTitleChange: (value: string) => void; onEditorInput: () => void; onEditorClick: (event: React.MouseEvent<HTMLDivElement>) => void;
+  onSummaryTitleChange: (value: string) => void; onEditorInput: () => void; onEditorPaste: (event: React.ClipboardEvent<HTMLDivElement>) => void; onEditorClick: (event: React.MouseEvent<HTMLDivElement>) => void;
   onImageResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void; onImageResizeMove: (event: React.PointerEvent<HTMLDivElement>) => void;
   onImageResizeEnd: () => void; onImageDragStart: (event: React.DragEvent<HTMLDivElement>) => void; onImageDragOver: (event: React.DragEvent<HTMLDivElement>) => void;
   onImageDrop: (event: React.DragEvent<HTMLDivElement>) => void; onUploadImage: (file: File) => void;
   onChangeImageSize: (axis: "width" | "height", value: number) => void; onToggleImageAspect: () => void; onAlignImage: (alignment: ImageAlignment) => void;
   onRemoveImage: () => void; onFormat: (command: string, value?: string) => void; onSave: () => void; onGenerate: () => void;
-  onSaveReview: () => void; onToggle: (value: boolean) => void;
+  onSaveReview: () => void;
 };
 
-function TopicView({ subject, topic, state, summaries, activeSummaryId, summaryTitle, savingSummary, editorOpen, setEditorOpen, uploadingImage, selectedImage, editorRef, editorSectionRef, imageInputRef, reviewDraft, setReviewDraft, generatedReview, generatingReview, savingReview, onBack, onSelectSummary, onNewSummary, onDeleteSummary, onSummaryTitleChange, onEditorInput, onEditorClick, onImageResizeStart, onImageResizeMove, onImageResizeEnd, onImageDragStart, onImageDragOver, onImageDrop, onUploadImage, onChangeImageSize, onToggleImageAspect, onAlignImage, onRemoveImage, onFormat, onSave, onGenerate, onSaveReview, onToggle }: TopicViewProps) {
+const summaryTextColors = ["#172033", "#2563eb", "#15803d", "#b91c1c", "#7e22ce"];
+
+function SummaryTextFormattingControls({ onFormat, onPreserveSelection }: {
+  onFormat: (command: string, value?: string) => void;
+  onPreserveSelection: (event: React.MouseEvent<HTMLButtonElement>) => void;
+}) {
+  return <>
+    <div className="toolbar-group" aria-label="Estrutura">
+      <button type="button" title="Título" aria-label="Título" onMouseDown={onPreserveSelection} onClick={() => onFormat("formatBlock", "h1")}><Heading1 /></button>
+      <button type="button" title="Subtítulo" aria-label="Subtítulo" onMouseDown={onPreserveSelection} onClick={() => onFormat("formatBlock", "h2")}><Heading2 /></button>
+      <button type="button" title="Texto normal" aria-label="Texto normal" onMouseDown={onPreserveSelection} onClick={() => onFormat("formatBlock", "p")}><Pilcrow /></button>
+    </div>
+    <div className="toolbar-group" aria-label="Estilo">
+      <button type="button" title="Negrito" aria-label="Negrito" onMouseDown={onPreserveSelection} onClick={() => onFormat("bold")}><Bold /></button>
+      <button type="button" title="Itálico" aria-label="Itálico" onMouseDown={onPreserveSelection} onClick={() => onFormat("italic")}><Italic /></button>
+      <button type="button" title="Sublinhar" aria-label="Sublinhar" onMouseDown={onPreserveSelection} onClick={() => onFormat("underline")}><Underline /></button>
+      <button type="button" title="Destacar em amarelo" aria-label="Destacar em amarelo" onMouseDown={onPreserveSelection} onClick={() => onFormat("hiliteColor", "#fef08a")}><Highlighter /></button>
+    </div>
+    <div className="toolbar-group" aria-label="Listas">
+      <button type="button" title="Lista com marcadores" aria-label="Lista com marcadores" onMouseDown={onPreserveSelection} onClick={() => onFormat("insertUnorderedList")}><List /></button>
+      <button type="button" title="Lista numerada" aria-label="Lista numerada" onMouseDown={onPreserveSelection} onClick={() => onFormat("insertOrderedList")}><ListOrdered /></button>
+    </div>
+    <div className="toolbar-group color-swatches" aria-label="Cor do texto">
+      {summaryTextColors.map((color) => <button type="button" key={color} title={`Cor ${color}`} aria-label={`Usar cor ${color}`} onMouseDown={onPreserveSelection} onClick={() => onFormat("foreColor", color)}><span style={{ backgroundColor: color }} /></button>)}
+    </div>
+  </>;
+}
+
+function TopicView({ subject, summaries, activeSummaryId, summaryTitle, savingSummary, editorOpen, setEditorOpen, uploadingImage, selectedImage, editorRef, editorSectionRef, imageInputRef, reviewDraft, setReviewDraft, generatedReview, generatingReview, savingReview, onBack, onSelectSummary, onNewSummary, onDeleteSummary, onSummaryTitleChange, onEditorInput, onEditorPaste, onEditorClick, onImageResizeStart, onImageResizeMove, onImageResizeEnd, onImageDragStart, onImageDragOver, onImageDrop, onUploadImage, onChangeImageSize, onToggleImageAspect, onAlignImage, onRemoveImage, onFormat, onSave, onGenerate, onSaveReview }: TopicViewProps) {
   const [previewSummary, setPreviewSummary] = useState<Summary | null>(null);
-  const colors = ["#172033", "#2563eb", "#15803d", "#b91c1c", "#7e22ce"];
+  const [selectionToolbar, setSelectionToolbar] = useState<{ top: number; left: number; placement: "above" | "below" } | null>(null);
+  const selectionToolbarRef = useRef<HTMLDivElement>(null);
+  const selectedTextRangeRef = useRef<Range | null>(null);
   const preserveSelection = (event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault();
   const savedReviewText = summaries.find((summary) => summary.id === activeSummaryId)?.reviewText || "";
   const editingExisting = summaries.some((summary) => summary.id === activeSummaryId);
+
+  const updateSelectionToolbar = useCallback(() => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editorOpen || savingSummary || !editor || !selection || selection.rangeCount === 0 || selection.isCollapsed || !selection.toString().trim()) {
+      selectedTextRangeRef.current = null;
+      setSelectionToolbar(null);
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    const container = range.commonAncestorContainer.nodeType === Node.TEXT_NODE
+      ? range.commonAncestorContainer.parentElement
+      : range.commonAncestorContainer as HTMLElement;
+    if (!container || !editor.contains(container)) {
+      selectedTextRangeRef.current = null;
+      setSelectionToolbar(null);
+      return;
+    }
+    const clientRects = range.getClientRects();
+    const rect = clientRects.length ? clientRects[clientRects.length - 1] : range.getBoundingClientRect();
+    if (!rect.width && !rect.height) return;
+    selectedTextRangeRef.current = range.cloneRange();
+
+    const placeToolbar = (toolbarWidth: number, toolbarHeight: number) => {
+      const safeWidth = Math.min(toolbarWidth, window.innerWidth - 24);
+      const placement = rect.top > toolbarHeight + 18 ? "above" : "below";
+      const left = Math.min(window.innerWidth - safeWidth / 2 - 12, Math.max(safeWidth / 2 + 12, rect.left + rect.width / 2));
+      const top = placement === "above"
+        ? Math.max(toolbarHeight + 10, rect.top - 10)
+        : Math.min(window.innerHeight - toolbarHeight - 10, rect.bottom + 10);
+      setSelectionToolbar({ top, left, placement });
+    };
+
+    const toolbar = selectionToolbarRef.current;
+    placeToolbar(toolbar?.offsetWidth || 590, toolbar?.offsetHeight || 48);
+    if (!toolbar) {
+      window.requestAnimationFrame(() => {
+        const mountedToolbar = selectionToolbarRef.current;
+        if (mountedToolbar) placeToolbar(mountedToolbar.offsetWidth, mountedToolbar.offsetHeight);
+      });
+    }
+  }, [editorOpen, editorRef, savingSummary]);
+
+  useEffect(() => {
+    if (!editorOpen) return;
+    const timer = window.setTimeout(updateSelectionToolbar, 0);
+    document.addEventListener("selectionchange", updateSelectionToolbar);
+    window.addEventListener("resize", updateSelectionToolbar);
+    window.addEventListener("scroll", updateSelectionToolbar, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("selectionchange", updateSelectionToolbar);
+      window.removeEventListener("resize", updateSelectionToolbar);
+      window.removeEventListener("scroll", updateSelectionToolbar, true);
+    };
+  }, [editorOpen, updateSelectionToolbar]);
+
+  function formatSelectedText(command: string, value?: string) {
+    const editor = editorRef.current;
+    const range = selectedTextRangeRef.current;
+    if (editor && range) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+    onFormat(command, value);
+    window.requestAnimationFrame(updateSelectionToolbar);
+  }
 
   function editSummary(summary: Summary) {
     setPreviewSummary(null);
@@ -981,14 +1143,14 @@ function TopicView({ subject, topic, state, summaries, activeSummaryId, summaryT
   }
 
   return <div className="page topic-page">
-    <button className="back-button" onClick={onBack}><ArrowLeft /> {subject.shortName}</button>
-    <header className="topic-header"><div><p className="eyebrow">{subject.name}</p><h1>{topic.name}</h1><span className={priorityClass(topic.priority)}>{topic.priority}</span></div><label className="complete-control"><Checkbox checked={Boolean(state?.completed)} onCheckedChange={(checked) => void onToggle(Boolean(checked))} /><span>{state?.completed ? "Concluído" : "Não concluído"}</span></label></header>
+    <button className="back-button" onClick={onBack}><ArrowLeft /> Matérias</button>
+    <header className="topic-header"><div><p className="eyebrow">MATÉRIA</p><h1>{subject.name}</h1><p>Resumo geral</p></div></header>
     <section className="saved-summaries" aria-label="Resumos salvos">
-      <div className="section-heading summary-list-heading"><div><p className="kicker">{summaries.length ? `${summaries.length} ${summaries.length === 1 ? "RESUMO SALVO" : "RESUMOS SALVOS"}` : "RESUMOS DESTE TÓPICO"}</p><h2>Seus resumos</h2></div><Button type="button" className="add-summary-button" disabled={savingSummary} onClick={onNewSummary}><Plus /> Adicionar novo resumo</Button></div>
+      <div className="section-heading summary-list-heading"><div><p className="kicker">{summaries.length ? `${summaries.length} ${summaries.length === 1 ? "RESUMO SALVO" : "RESUMOS SALVOS"}` : "RESUMOS DA MATÉRIA"}</p><h2>Seus resumos</h2></div><Button type="button" className="add-summary-button" disabled={savingSummary} onClick={onNewSummary}><Plus /> Adicionar novo resumo</Button></div>
       {summaries.length ? <div className="saved-summary-grid">{summaries.map((summary) => <article className="saved-summary-card" key={summary.id}>
         <div className="saved-summary-main">
           <span className="saved-summary-icon"><FileText /></span>
-          <span className="saved-summary-copy"><b>Resumo salvo</b><strong>{summary.title}</strong><span>{subject.shortName} • {topic.name}</span><small>{summaryUpdatedLabel(summary.updatedAt)}</small></span>
+          <span className="saved-summary-copy"><b>Resumo salvo</b><strong>{summary.title}</strong><span>{subject.name}</span><small>{summaryUpdatedLabel(summary.updatedAt)}</small></span>
           <ChevronRight />
         </div>
         <div className="saved-summary-actions">
@@ -996,14 +1158,14 @@ function TopicView({ subject, topic, state, summaries, activeSummaryId, summaryT
           <Button type="button" variant="outline" disabled={savingSummary} onClick={() => editSummary(summary)}><NotebookPen /> Editar</Button>
           <AlertDialog>
             <AlertDialogTrigger asChild><Button type="button" variant="outline" className="delete-summary-button" disabled={savingSummary}><Trash2 /> Excluir</Button></AlertDialogTrigger>
-            <AlertDialogContent size="sm"><AlertDialogHeader><AlertDialogTitle>Excluir este resumo?</AlertDialogTitle><AlertDialogDescription>O texto e as imagens deste resumo serão removidos definitivamente. Os outros resumos do tópico permanecerão intactos.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => onDeleteSummary(summary.id)}>Excluir resumo</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+            <AlertDialogContent size="sm"><AlertDialogHeader><AlertDialogTitle>Excluir este resumo?</AlertDialogTitle><AlertDialogDescription>O texto e as imagens deste resumo serão removidos definitivamente. Os outros resumos da matéria permanecerão intactos.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => onDeleteSummary(summary.id)}>Excluir resumo</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
           </AlertDialog>
         </div>
-      </article>)}</div> : <div className="saved-summary-empty"><FileText /><p>Nenhum resumo salvo neste tópico.</p></div>}
+      </article>)}</div> : <div className="saved-summary-empty"><FileText /><p>Nenhum resumo salvo nesta matéria.</p></div>}
     </section>
     <Dialog open={Boolean(previewSummary)} onOpenChange={(open) => { if (!open) setPreviewSummary(null); }}>
       <DialogContent className="summary-preview-dialog">
-        <DialogHeader><DialogTitle>{previewSummary?.title || "Resumo"}</DialogTitle><DialogDescription>{subject.name} • {topic.name}{previewSummary ? ` • ${summaryUpdatedLabel(previewSummary.updatedAt)}` : ""}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{previewSummary?.title || "Resumo"}</DialogTitle><DialogDescription>{subject.name}{previewSummary ? ` • ${summaryUpdatedLabel(previewSummary.updatedAt)}` : ""}</DialogDescription></DialogHeader>
         <div className="summary-preview-content" dangerouslySetInnerHTML={{ __html: previewSummary?.contentHtml || "" }} />
         {previewSummary?.reviewText && <div className="summary-preview-review"><p className="kicker">REVISÃO APRIMORADA</p><p>{previewSummary.reviewText}</p></div>}
         <DialogFooter><Button type="button" variant="outline" onClick={() => setPreviewSummary(null)}>Fechar</Button>{previewSummary && <Button type="button" onClick={() => editSummary(previewSummary)}><NotebookPen /> Editar resumo</Button>}</DialogFooter>
@@ -1015,24 +1177,7 @@ function TopicView({ subject, topic, state, summaries, activeSummaryId, summaryT
       <label className="summary-title-field">Nome do resumo<input value={summaryTitle} maxLength={120} disabled={savingSummary} onChange={(event) => onSummaryTitleChange(event.target.value)} placeholder="Ex.: Conceitos principais" /></label>
       <div className="editor-shell">
         <div className="editor-toolbar" aria-label="Formatação do resumo">
-          <div className="toolbar-group" aria-label="Estrutura">
-            <button type="button" title="Título" aria-label="Título" onMouseDown={preserveSelection} onClick={() => onFormat("formatBlock", "h1")}><Heading1 /></button>
-            <button type="button" title="Subtítulo" aria-label="Subtítulo" onMouseDown={preserveSelection} onClick={() => onFormat("formatBlock", "h2")}><Heading2 /></button>
-            <button type="button" title="Texto normal" aria-label="Texto normal" onMouseDown={preserveSelection} onClick={() => onFormat("formatBlock", "p")}><Pilcrow /></button>
-          </div>
-          <div className="toolbar-group" aria-label="Estilo">
-            <button type="button" title="Negrito" aria-label="Negrito" onMouseDown={preserveSelection} onClick={() => onFormat("bold")}><Bold /></button>
-            <button type="button" title="Itálico" aria-label="Itálico" onMouseDown={preserveSelection} onClick={() => onFormat("italic")}><Italic /></button>
-            <button type="button" title="Sublinhar" aria-label="Sublinhar" onMouseDown={preserveSelection} onClick={() => onFormat("underline")}><Underline /></button>
-            <button type="button" title="Destacar em amarelo" aria-label="Destacar em amarelo" onMouseDown={preserveSelection} onClick={() => onFormat("hiliteColor", "#fef08a")}><Highlighter /></button>
-          </div>
-          <div className="toolbar-group" aria-label="Listas">
-            <button type="button" title="Lista com marcadores" aria-label="Lista com marcadores" onMouseDown={preserveSelection} onClick={() => onFormat("insertUnorderedList")}><List /></button>
-            <button type="button" title="Lista numerada" aria-label="Lista numerada" onMouseDown={preserveSelection} onClick={() => onFormat("insertOrderedList")}><ListOrdered /></button>
-          </div>
-          <div className="toolbar-group color-swatches" aria-label="Cor do texto">
-            {colors.map((color) => <button type="button" key={color} title={`Cor ${color}`} aria-label={`Usar cor ${color}`} onMouseDown={preserveSelection} onClick={() => onFormat("foreColor", color)}><span style={{ backgroundColor: color }} /></button>)}
-          </div>
+          <SummaryTextFormattingControls onFormat={onFormat} onPreserveSelection={preserveSelection} />
           <div className="toolbar-group">
             <button type="button" title="Adicionar imagem" aria-label="Adicionar imagem" disabled={uploadingImage} onMouseDown={preserveSelection} onClick={() => imageInputRef.current?.click()}>{uploadingImage ? <RotateCw className="spin" /> : <ImagePlus />}</button>
             <button type="button" title="Limpar formatação" aria-label="Limpar formatação" onMouseDown={preserveSelection} onClick={() => onFormat("removeFormat")}><Eraser /></button>
@@ -1051,13 +1196,25 @@ function TopicView({ subject, topic, state, summaries, activeSummaryId, summaryT
           </span>
           <button type="button" className="remove-image-button" onClick={onRemoveImage}><Trash2 /> Remover imagem</button>
         </div>}
-        <div ref={editorRef} className="summary-editor" contentEditable={!savingSummary} suppressContentEditableWarning data-placeholder="Comece a escrever este resumo…" onInput={onEditorInput} onClick={onEditorClick} onPointerDown={onImageResizeStart} onPointerMove={onImageResizeMove} onPointerUp={onImageResizeEnd} onPointerCancel={onImageResizeEnd} onDragStart={onImageDragStart} onDragOver={onImageDragOver} onDrop={onImageDrop} />
+        <div ref={editorRef} className="summary-editor" contentEditable={!savingSummary} suppressContentEditableWarning data-placeholder="Comece a escrever este resumo…" onInput={onEditorInput} onPaste={onEditorPaste} onClick={onEditorClick} onPointerDown={onImageResizeStart} onPointerMove={onImageResizeMove} onPointerUp={onImageResizeEnd} onPointerCancel={onImageResizeEnd} onDragStart={onImageDragStart} onDragOver={onImageDragOver} onDrop={onImageDrop} />
       </div>
+      {selectionToolbar && <div
+        ref={selectionToolbarRef}
+        className={`selection-format-toolbar ${selectionToolbar.placement}`}
+        style={{ top: selectionToolbar.top, left: selectionToolbar.left }}
+        role="toolbar"
+        aria-label="Formatar texto selecionado"
+      >
+        <SummaryTextFormattingControls onFormat={formatSelectedText} onPreserveSelection={preserveSelection} />
+        <div className="toolbar-group">
+          <button type="button" title="Limpar formatação" aria-label="Limpar formatação" onMouseDown={preserveSelection} onClick={() => formatSelectedText("removeFormat")}><Eraser /></button>
+        </div>
+      </div>}
       <div className="summary-actions">
         <Button className="save-button" onClick={onSave} disabled={savingSummary || uploadingImage}>{savingSummary ? <><RotateCw className="spin" /> Salvando…</> : editingExisting ? "Salvar alterações" : "Salvar novo resumo"}</Button>
         {editingExisting && activeSummaryId && <AlertDialog>
           <AlertDialogTrigger asChild><Button type="button" variant="outline" className="delete-summary-button" disabled={savingSummary}><Trash2 /> Excluir</Button></AlertDialogTrigger>
-          <AlertDialogContent size="sm"><AlertDialogHeader><AlertDialogTitle>Excluir este resumo?</AlertDialogTitle><AlertDialogDescription>O texto e as imagens deste resumo serão removidos definitivamente. Os outros resumos do tópico permanecerão intactos.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => onDeleteSummary(activeSummaryId)}>Excluir resumo</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+          <AlertDialogContent size="sm"><AlertDialogHeader><AlertDialogTitle>Excluir este resumo?</AlertDialogTitle><AlertDialogDescription>O texto e as imagens deste resumo serão removidos definitivamente. Os outros resumos da matéria permanecerão intactos.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => onDeleteSummary(activeSummaryId)}>Excluir resumo</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
         </AlertDialog>}
         <Button type="button" variant="ghost" className="close-editor-button" onClick={() => setEditorOpen(false)}>Fechar</Button>
       </div>
@@ -1066,106 +1223,6 @@ function TopicView({ subject, topic, state, summaries, activeSummaryId, summaryT
   </div>;
 }
 
-function ScheduleView({ blocks, settings, saving, onGenerate, onUpdate, onAdd, onDelete, onMove }: {
-  blocks: ScheduleBlock[];
-  settings: ScheduleSettings;
-  saving: boolean;
-  onGenerate: (days: ScheduleDay[], minutesPerDay: number, subjectIds: string[]) => Promise<boolean>;
-  onUpdate: (id: string, patch: Partial<Pick<ScheduleBlock, "day" | "subjectId" | "startMinutes" | "durationMinutes">>) => void;
-  onAdd: (day: ScheduleDay) => void;
-  onDelete: (id: string) => void;
-  onMove: (id: string, direction: -1 | 1) => void;
-}) {
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [selectedDays, setSelectedDays] = useState<ScheduleDay[]>(settings.availableDays);
-  const [hoursPerDay, setHoursPerDay] = useState(settings.minutesPerDay / 60);
-  const [selectedSubjects, setSelectedSubjects] = useState<string[]>(settings.includedSubjectIds);
-
-  function openGenerator() {
-    setSelectedDays(settings.availableDays.length ? settings.availableDays : defaultScheduleSettings.availableDays);
-    setHoursPerDay(settings.minutesPerDay / 60 || 3);
-    setSelectedSubjects(settings.includedSubjectIds.length ? settings.includedSubjectIds : curriculum.map((subject) => subject.id));
-    setDialogOpen(true);
-  }
-
-  function toggleDay(day: ScheduleDay, checked: boolean) {
-    setSelectedDays((current) => checked ? [...current, day].sort((a, b) => scheduleDays.findIndex((item) => item.id === a) - scheduleDays.findIndex((item) => item.id === b)) : current.filter((item) => item !== day));
-  }
-
-  function toggleSubject(subjectId: string, checked: boolean) {
-    setSelectedSubjects((current) => checked ? [...current, subjectId] : current.filter((item) => item !== subjectId));
-  }
-
-  async function submitGeneration() {
-    const ok = await onGenerate(selectedDays, Math.round(hoursPerDay * 60), selectedSubjects);
-    if (ok) setDialogOpen(false);
-  }
-
-  const totals = curriculum.map((subject) => ({
-    subject,
-    minutes: blocks.filter((block) => block.subjectId === subject.id).reduce((sum, block) => sum + block.durationMinutes, 0),
-  })).filter((item) => item.minutes > 0);
-  const weeklyMinutes = blocks.reduce((sum, block) => sum + block.durationMinutes, 0);
-
-  return <div className="page schedule-page">
-    <header className="page-header schedule-header">
-      <div><p className="eyebrow">PLANEJAMENTO SEMANAL</p><h1>Cronograma</h1><p>Organize as matérias do edital nos seus horários disponíveis.</p></div>
-      <Button type="button" onClick={openGenerator}><CalendarDays /> Gerar cronograma</Button>
-    </header>
-
-    <section className="schedule-summary" aria-label="Carga horária planejada">
-      <div className="schedule-total"><span><Clock3 /></span><div><p>CARGA SEMANAL TOTAL</p><strong>{formatDuration(weeklyMinutes)}</strong><small>{blocks.length} {blocks.length === 1 ? "bloco planejado" : "blocos planejados"}</small></div></div>
-      <div className="subject-hour-list">
-        {totals.length ? totals.map(({ subject, minutes }) => <div key={subject.id}><span>{subject.shortName}</span><i /><strong>{formatDuration(minutes)}/semana</strong></div>) : <p>Gere seu primeiro cronograma ou adicione um bloco em qualquer dia.</p>}
-      </div>
-    </section>
-
-    <div className="schedule-save-state" role="status"><span className={saving ? "saving-dot active" : "saving-dot"} />{saving ? "Salvando alterações…" : "Alterações salvas automaticamente"}</div>
-
-    <section className="schedule-grid" aria-label="Cronograma da semana">
-      {scheduleDays.map((day) => {
-        const dayBlocks = blocks.filter((block) => block.day === day.id).sort((a, b) => a.position - b.position || a.startMinutes - b.startMinutes);
-        const dayMinutes = dayBlocks.reduce((sum, block) => sum + block.durationMinutes, 0);
-        return <article className="day-card" key={day.id}>
-          <header><div><span>{day.short}</span><div><h2>{day.label}</h2><p>{dayMinutes ? formatDuration(dayMinutes) : "Sem estudos"}</p></div></div><Button type="button" variant="ghost" size="icon" disabled={saving} onClick={() => onAdd(day.id)} title={`Adicionar estudo em ${day.label}`} aria-label={`Adicionar estudo em ${day.label}`}><Plus /></Button></header>
-          <div className="day-blocks">
-            {dayBlocks.length ? dayBlocks.map((block, index) => {
-              const subject = curriculum.find((item) => item.id === block.subjectId) || curriculum[0];
-              return <div className="study-block" key={block.id}>
-                <div className="study-block-title"><span className="study-color" /><strong>{subject.name}</strong><span>{formatDuration(block.durationMinutes)}</span></div>
-                <div className="study-block-fields">
-                  <label>Matéria<select value={block.subjectId} disabled={saving} onChange={(event) => onUpdate(block.id, { subjectId: event.target.value })}>{curriculum.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-                  <label>Dia<select value={block.day} disabled={saving} onChange={(event) => onUpdate(block.id, { day: event.target.value as ScheduleDay })}>{scheduleDays.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-                  <label>Horário<input type="time" value={minutesToTime(block.startMinutes)} disabled={saving} onChange={(event) => onUpdate(block.id, { startMinutes: timeToMinutes(event.target.value) })} /></label>
-                  <label>Duração<select value={block.durationMinutes} disabled={saving} onChange={(event) => onUpdate(block.id, { durationMinutes: Number(event.target.value) })}>{[30, 45, 60, 90, 120, 150, 180].map((minutes) => <option key={minutes} value={minutes}>{formatDuration(minutes)}</option>)}</select></label>
-                </div>
-                <div className="study-block-actions">
-                  <button type="button" disabled={saving || index === 0} onClick={() => onMove(block.id, -1)} title="Mover para cima" aria-label="Mover bloco para cima"><ChevronUp /></button>
-                  <button type="button" disabled={saving || index === dayBlocks.length - 1} onClick={() => onMove(block.id, 1)} title="Mover para baixo" aria-label="Mover bloco para baixo"><ChevronDown /></button>
-                  <button type="button" className="delete-block" disabled={saving} onClick={() => onDelete(block.id)} title="Excluir bloco" aria-label={`Excluir ${subject.name}`}><Trash2 /></button>
-                </div>
-              </div>;
-            }) : <div className="day-empty"><p>Nenhum bloco neste dia.</p><button type="button" disabled={saving} onClick={() => onAdd(day.id)}><Plus /> Adicionar matéria</button></div>}
-          </div>
-        </article>;
-      })}
-    </section>
-
-    <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-      <DialogContent className="schedule-dialog">
-        <DialogHeader><DialogTitle>Gerar cronograma</DialogTitle><DialogDescription>Escolha sua disponibilidade. As matérias vêm diretamente do edital cadastrado.</DialogDescription></DialogHeader>
-        <div className="generator-form">
-          <fieldset><legend>Dias disponíveis</legend><div className="generator-days">{scheduleDays.map((day) => <label key={day.id}><Checkbox checked={selectedDays.includes(day.id)} onCheckedChange={(checked) => toggleDay(day.id, Boolean(checked))} /><span>{day.short}</span></label>)}</div></fieldset>
-          <label className="hours-field">Horas disponíveis por dia<input type="number" min="0.5" max="12" step="0.5" value={hoursPerDay} onChange={(event) => setHoursPerDay(Math.max(.5, Math.min(12, Number(event.target.value) || .5)))} /></label>
-          <fieldset><legend>Matérias incluídas</legend><div className="generator-subject-tools"><button type="button" onClick={() => setSelectedSubjects(curriculum.map((subject) => subject.id))}>Selecionar todas</button><button type="button" onClick={() => setSelectedSubjects([])}>Limpar</button></div><div className="generator-subjects">{curriculum.map((subject) => <label key={subject.id}><Checkbox checked={selectedSubjects.includes(subject.id)} onCheckedChange={(checked) => toggleSubject(subject.id, Boolean(checked))} /><span>{subject.name}</span></label>)}</div></fieldset>
-        </div>
-        <DialogFooter><Button type="button" variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>Cancelar</Button><Button type="button" onClick={() => void submitGeneration()} disabled={saving || !selectedDays.length || !selectedSubjects.length}>{saving ? <><RotateCw className="spin" /> Gerando…</> : "Gerar cronograma"}</Button></DialogFooter>
-      </DialogContent>
-    </Dialog>
-  </div>;
-}
-
-function FlashcardsView({ cards, filtered, current, revealed, setRevealed, dueOnly, setDueOnly, subject, setSubject, topic, setTopic, priority, setPriority, onReview }: { cards: Flashcard[]; filtered: Flashcard[]; current?: Flashcard; revealed: boolean; setRevealed: (value: boolean) => void; dueOnly: boolean; setDueOnly: (value: boolean) => void; subject: string; setSubject: (value: string) => void; topic: string; setTopic: (value: string) => void; priority: "TODAS" | Priority; setPriority: (value: "TODAS" | Priority) => void; onReview: (card: Flashcard, remembered: boolean) => void }) {
-  const subjectTopics = curriculum.find((item) => item.name === subject)?.topics || [];
-  return <div className="page flashcards-page"><header className="page-header compact"><div><p className="eyebrow">REPETIÇÃO ESPAÇADA</p><h1>Flashcards</h1><p>{filtered.length} cartões nesta seleção.</p></div></header><section className="flash-filters"><div className="segmented"><button className={dueOnly ? "active" : ""} onClick={() => { setDueOnly(true); setRevealed(false); }}>PARA REVISAR</button><button className={!dueOnly ? "active" : ""} onClick={() => { setDueOnly(false); setRevealed(false); }}>TODOS</button></div><div className="select-row"><label>Matéria<select value={subject} onChange={(event) => setSubject(event.target.value)}><option value="TODAS">Todas</option>{curriculum.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></label><label>Tópico<select value={topic} onChange={(event) => setTopic(event.target.value)} disabled={subject === "TODAS"}><option value="TODOS">Todos</option>{subjectTopics.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div><div className="filter-row small">{(["TODAS", "ALTA", "MÉDIA", "BAIXA"] as const).map((item) => <button key={item} className={priority === item ? "active" : ""} onClick={() => setPriority(item)}>{item}</button>)}</div></section>{current ? <section className={revealed ? "flashcard revealed" : "flashcard"}><div className="flashcard-meta"><span>{current.subjectName}</span><span className={priorityClass(current.priority)}>{current.priority}</span></div><p className="flash-side">{revealed ? "RESPOSTA" : "PERGUNTA"}</p><h2>{revealed ? current.answer : current.question}</h2><small>{current.sourceErrorId ? "Caderno de erros • " : ""}{current.topicName}</small>{revealed ? <div className="recall-actions"><Button variant="outline" onClick={() => void onReview(current, false)}>Não lembrei</Button><Button onClick={() => void onReview(current, true)}>Lembrei</Button></div> : <Button className="reveal-button" onClick={() => setRevealed(true)}>Mostrar resposta</Button>}</section> : <div className="flash-empty"><CheckCircle2 /><h2>{cards.length ? "Tudo revisado por agora" : "Seus flashcards aparecerão aqui"}</h2><p>{cards.length ? "Os próximos cartões voltarão automaticamente no momento certo." : "Registre uma correção no Caderno de Erros para criar cartões curtos automaticamente."}</p></div>}</div>;
+function FlashcardsView({ cards, filtered, current, revealed, setRevealed, dueOnly, setDueOnly, subject, setSubject, priority, setPriority, onReview }: { cards: Flashcard[]; filtered: Flashcard[]; current?: Flashcard; revealed: boolean; setRevealed: (value: boolean) => void; dueOnly: boolean; setDueOnly: (value: boolean) => void; subject: string; setSubject: (value: string) => void; priority: "TODAS" | Priority; setPriority: (value: "TODAS" | Priority) => void; onReview: (card: Flashcard, remembered: boolean) => void }) {
+  return <div className="page flashcards-page"><header className="page-header compact"><div><p className="eyebrow">REPETIÇÃO ESPAÇADA</p><h1>Flashcards</h1><p>{filtered.length} cartões nesta seleção.</p></div></header><section className="flash-filters"><div className="segmented"><button className={dueOnly ? "active" : ""} onClick={() => { setDueOnly(true); setRevealed(false); }}>PARA REVISAR</button><button className={!dueOnly ? "active" : ""} onClick={() => { setDueOnly(false); setRevealed(false); }}>TODOS</button></div><div className="select-row"><label>Matéria<select value={subject} onChange={(event) => setSubject(event.target.value)}><option value="TODAS">Todas</option>{curriculum.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></label></div><div className="filter-row small">{(["TODAS", "ALTA", "MÉDIA", "BAIXA"] as const).map((item) => <button key={item} className={priority === item ? "active" : ""} onClick={() => setPriority(item)}>{item}</button>)}</div></section>{current ? <section className={revealed ? "flashcard revealed" : "flashcard"}><div className="flashcard-meta"><span>{current.subjectName}</span><span className={priorityClass(current.priority)}>{current.priority}</span></div><p className="flash-side">{revealed ? "RESPOSTA" : "PERGUNTA"}</p><h2>{revealed ? current.answer : current.question}</h2>{current.sourceErrorId && <small>Caderno de erros</small>}{revealed ? <div className="recall-actions"><Button variant="outline" onClick={() => void onReview(current, false)}>Não lembrei</Button><Button onClick={() => void onReview(current, true)}>Lembrei</Button></div> : <Button className="reveal-button" onClick={() => setRevealed(true)}>Mostrar resposta</Button>}</section> : <div className="flash-empty"><CheckCircle2 /><h2>{cards.length ? "Tudo revisado por agora" : "Seus flashcards aparecerão aqui"}</h2><p>{cards.length ? "Os próximos cartões voltarão automaticamente no momento certo." : "Registre uma correção no Caderno de Erros para criar cartões curtos automaticamente."}</p></div>}</div>;
 }

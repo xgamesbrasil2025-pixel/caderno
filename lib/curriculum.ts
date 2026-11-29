@@ -2,6 +2,7 @@ export type Priority = "ALTA" | "MÉDIA" | "BAIXA";
 
 export type Topic = { id: string; name: string; priority: Priority };
 export type Subject = { id: string; name: string; shortName: string; topics: Topic[] };
+export const GENERAL_TOPIC_NAME = "Resumo geral";
 
 const topics = (subjectId: string, rows: [string, Priority][]): Topic[] =>
   rows.map(([name, priority], index) => ({ id: `${subjectId}-${index + 1}`, name, priority }));
@@ -143,3 +144,15 @@ export const curriculum: Subject[] = [
 export const allTopics = curriculum.flatMap((subject) =>
   subject.topics.map((topic) => ({ ...topic, subject }))
 );
+
+export function generalTopicForSubject(subject: Subject): Topic {
+  return { id: subject.id, name: GENERAL_TOPIC_NAME, priority: "MÉDIA" };
+}
+
+export function subjectOwnsTopic(subject: Subject, topicId: string) {
+  return topicId === subject.id || subject.topics.some((topic) => topic.id === topicId);
+}
+
+export function findSubjectByTopicId(topicId: string) {
+  return curriculum.find((subject) => subjectOwnsTopic(subject, topicId));
+}

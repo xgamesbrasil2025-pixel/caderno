@@ -1,0 +1,8 @@
+:global(.question-note-form) > .option { display:flex; align-items:center; gap:11px; padding:12px 13px; border:1px solid #dce8f5; border-radius:12px; background:#f8fbff; cursor:pointer; }
+:global(.question-note-form) .option input { flex:none; width:17px; min-height:0; height:17px; margin:0; padding:0; accent-color:#2f7eea; cursor:pointer; }
+.option > span { display:grid; flex:1; gap:3px; color:#1e3c60; }
+.option strong { font-size:.8rem; }
+.option small { color:#6f839a; font-size:.7rem; }
+.option > svg { flex:none; width:18px; height:18px; color:#d3942b; }
+.badge { display:inline-flex; align-items:center; gap:4px; padding:4px 7px; border-radius:7px; background:#fff5df; color:#916313 !important; font-size:.65rem; font-weight:700; }
+.badge svg { width:12px; height:12px; fill:#e7b44c; }
