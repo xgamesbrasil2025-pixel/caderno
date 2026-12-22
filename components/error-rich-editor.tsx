@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AlignCenter, AlignLeft, AlignRight, Bold, Eraser, Heading1, Heading2, Highlighter, ImagePlus, Italic, List, ListOrdered, Pilcrow, Trash2, Underline } from "lucide-react";
 
+import { compressStudyImage } from "@/lib/study-image-client";
+
 const colors = ["#172033", "#2563eb", "#15803d", "#b91c1c", "#7e22ce"];
 
 export function ErrorRichEditor({ initialHtml, subjectId, onChange, onBusyChange }: { initialHtml: string; subjectId: string; onChange: (html: string) => void; onBusyChange: (busy: boolean) => void }) {
@@ -59,10 +61,11 @@ export function ErrorRichEditor({ initialHtml, subjectId, onChange, onBusyChange
   async function upload(file: File) {
     if (uploading) return;
     if (!subjectId) { setError("Selecione a matéria antes de adicionar uma imagem."); return; }
-    if (!file.type.startsWith("image/") || file.size > 4 * 1024 * 1024) { setError("Escolha uma imagem compatível de até 4 MB."); return; }
+    if (!file.type.startsWith("image/")) { setError("Escolha uma imagem compatível."); return; }
     setUploading(true); onBusyChange(true); setError("");
     try {
-      const form = new FormData(); form.append("image", file); form.append("topicId", subjectId); form.append("summaryId", "");
+      const optimized = await compressStudyImage(file);
+      const form = new FormData(); form.append("image", optimized); form.append("browserPrepared", "1"); form.append("topicId", subjectId); form.append("summaryId", "");
       const response = await fetch("/api/summary-images", { method: "POST", body: form });
       const result = await response.json() as { id?: string; url?: string; error?: string };
       if (!response.ok || !result.url || !/^\/api\/summary-images\?id=[0-9a-f-]{36}$/i.test(result.url)) throw new Error(result.error || "Não foi possível enviar a imagem.");
@@ -117,7 +120,7 @@ export function ErrorRichEditor({ initialHtml, subjectId, onChange, onBusyChange
     <input ref={input} className="image-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); }} />
     {hasSelectedImage && <div className="error-rich-image-controls"><label>Largura <input type="number" min="40" max="2000" value={width} onChange={(event) => resizeImage(Number(event.target.value))} /> px</label><button type="button" aria-label="Alinhar à esquerda" onClick={() => alignImage("left")}><AlignLeft /></button><button type="button" aria-label="Centralizar imagem" onClick={() => alignImage("center")}><AlignCenter /></button><button type="button" aria-label="Alinhar à direita" onClick={() => alignImage("right")}><AlignRight /></button><button type="button" onClick={() => { selectedImage.current?.remove(); selectedImage.current = null; setHasSelectedImage(false); changed(); }}><Trash2 /> Remover imagem</button></div>}
     {error && <p className="question-form-error" role="alert">{error}</p>}
-    {uploading && <p className="error-rich-uploading">Enviando imagem…</p>}
+    {uploading && <p className="error-rich-uploading">Otimizando e enviando imagem…</p>}
     <div ref={editor} className="summary-editor" contentEditable suppressContentEditableWarning role="textbox" aria-label="Texto do erro" aria-multiline="true" data-placeholder="Escreva seu erro e organize como quiser…" onInput={changed} onKeyUp={rememberSelection} onMouseUp={rememberSelection} onClick={(event) => { const target = event.target as HTMLElement; selectedImage.current = target instanceof HTMLImageElement ? target : null; setHasSelectedImage(Boolean(selectedImage.current)); if (selectedImage.current) setWidth(Math.round(selectedImage.current.getBoundingClientRect().width)); }} onPaste={(event) => { const item = [...event.clipboardData.items].find((entry) => entry.kind === "file" && entry.type.startsWith("image/")); const file = item?.getAsFile(); const html = event.clipboardData.getData("text/html"); const source = html ? new DOMParser().parseFromString(html, "text/html").querySelector("img")?.getAttribute("src")?.trim() : ""; if (file) { event.preventDefault(); rememberSelection(); void upload(file); } else if (source && /^(https?:|data:image\/|blob:)/i.test(source)) { event.preventDefault(); rememberSelection(); void importImage(source); } else if (html) { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); changed(); } }} />
   </div>;
 }

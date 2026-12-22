@@ -4,7 +4,8 @@ import { writingEssays, writingManuscripts } from "@/db/schema";
 import { AuthError, authErrorResponse, requireSameOrigin, requireUser } from "@/lib/auth";
 import { deleteWritingManuscript, readWritingManuscript, saveWritingManuscript } from "@/lib/writing-storage";
 
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+import { MAX_UPLOAD_BYTES as MAX_IMAGE_BYTES } from "@/lib/study-image-policy";
+import { prepareStoredImage } from "@/lib/study-image-server";
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 const ID = /^[0-9a-f-]{36}$/i;
 
@@ -43,8 +44,9 @@ export async function POST(request: Request) {
     const id = crypto.randomUUID();
     const fileId = crypto.randomUUID();
     const timestamp = new Date().toISOString();
-    await saveWritingManuscript(fileId, new Uint8Array(await file.arrayBuffer()), { userId: user.id, essayId, contentType: file.type, originalName: file.name.slice(0, 240) });
-    await db.insert(writingManuscripts).values({ id, userId: user.id, essayId, fileId, pageNumber: existing.length + 1, contentType: file.type, transcription: "", uncertaintyNotes: "", confirmed: false, createdAt: timestamp, updatedAt: timestamp });
+    const processed = await prepareStoredImage(new Uint8Array(await file.arrayBuffer()), file.type, form.get("browserPrepared") === "1");
+    await saveWritingManuscript(fileId, processed.bytes, { userId: user.id, essayId, contentType: processed.contentType, originalName: file.name.slice(0, 240) });
+    await db.insert(writingManuscripts).values({ id, userId: user.id, essayId, fileId, pageNumber: existing.length + 1, contentType: processed.contentType, transcription: "", uncertaintyNotes: "", confirmed: false, createdAt: timestamp, updatedAt: timestamp });
     return Response.json({ id, fileId, pageNumber: existing.length + 1, url: `/api/writing-manuscripts?id=${fileId}` }, { status: 201 });
   } catch (error) { return errorResponse(error); }
 }

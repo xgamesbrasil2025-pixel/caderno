@@ -91,3 +91,7 @@ uma chave da OpenAI e da cobrança separada da API.
 ### Iniciar uma nova plataforma sem dados
 
 Crie um banco Turso vazio e um Blob privado, configure as variáveis para o novo projeto e execute `node --env-file=.env.local scripts/init-vercel.mjs` antes de publicar. Não execute esse script em um banco existente. Configure `ADMIN_EMAILS` e `ADMIN_RECOVERY_CODE` nas variáveis protegidas do projeto, com código aleatório longo. O administrador entra pela opção **Esqueci minha senha** e define a própria senha usando o código; as demais contas continuam dependendo de aprovação.
+
+### Otimização automática das imagens de estudo
+
+O navegador reduz fotos e capturas antes do envio, com WebP de alta qualidade, sem ampliar imagens nem desfazer animações. Fotos locais de até 32 MB podem ser otimizadas; o arquivo enviado precisa ficar abaixo de 4 MB. Imagens já pequenas e originais cuja conversão não traz economia relevante são preservados. Imagens copiadas por URL (até 12 MB) recebem otimização equivalente no servidor. O tamanho final varia conforme o conteúdo; imagens antigas não são modificadas.

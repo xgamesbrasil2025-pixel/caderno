@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { compressStudyImage } from "@/lib/study-image-client";
 
 type WritingSection = "dashboard" | "learn" | "builder" | "skeletons" | "adapt" | "practice" | "notebook" | "themes" | "repertoires" | "models" | "simulations" | "corrections" | "errors" | "training" | "evolution";
 type Theme = { id: string; title: string; prompt: string; category: string; difficulty: string; sourceType: string; rules: string; favorite: boolean; updatedAt: string };
@@ -217,13 +218,13 @@ export function WritingModule({ onStatus }: { onStatus: (value: string) => void 
     setBusy(true);
     try {
       for (const file of Array.from(files)) {
-        if (file.size > 4 * 1024 * 1024) throw new Error("Cada página deve ter no máximo 4 MB.");
-        const form = new FormData(); form.append("image", file); form.append("essayId", essayId);
+        const optimized = await compressStudyImage(file);
+        const form = new FormData(); form.append("image", optimized); form.append("browserPrepared", "1"); form.append("essayId", essayId);
         const response = await fetch("/api/writing-manuscripts", { method: "POST", body: form });
         const result = await response.json().catch(() => ({})) as { error?: string };
         if (!response.ok) throw new Error(result.error || "Falha no envio.");
       }
-      await load(); onStatus("Páginas enviadas em ordem.");
+      await load(); onStatus("Páginas otimizadas e enviadas em ordem.");
     } catch (error) { onStatus(error instanceof Error ? error.message : "Não foi possível enviar as páginas."); }
     finally { setBusy(false); if (uploadRef.current) uploadRef.current.value = ""; }
   }

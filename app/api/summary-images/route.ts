@@ -6,7 +6,8 @@ import { summaries } from "@/db/schema";
 import { AuthError, authErrorResponse, requireSameOrigin, requireUser } from "@/lib/auth";
 import { deleteSummaryImage, readSummaryImage, saveSummaryImage } from "@/lib/image-storage";
 
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+import { MAX_UPLOAD_BYTES as MAX_IMAGE_BYTES, MAX_REMOTE_IMAGE_BYTES } from "@/lib/study-image-policy";
+import { prepareStoredImage } from "@/lib/study-image-server";
 const MAX_REMOTE_REDIRECTS = 3;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
 const IMAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -86,7 +87,7 @@ async function downloadRemoteImage(rawUrl: string) {
     }
     if (!response.ok || !response.body) throw new AuthError(400, "O site de origem não permitiu baixar a imagem. Tente copiar a própria imagem ou use o botão de upload.");
     const declaredLength = Number(response.headers.get("content-length") || 0);
-    if (declaredLength > MAX_IMAGE_BYTES) throw new AuthError(400, "A imagem deve ter no máximo 4 MB.");
+    if (declaredLength > MAX_REMOTE_IMAGE_BYTES) throw new AuthError(400, "A imagem online deve ter no máximo 12 MB.");
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let total = 0;
@@ -94,9 +95,9 @@ async function downloadRemoteImage(rawUrl: string) {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_IMAGE_BYTES) {
+      if (total > MAX_REMOTE_IMAGE_BYTES) {
         await reader.cancel();
-        throw new AuthError(400, "A imagem deve ter no máximo 4 MB.");
+        throw new AuthError(400, "A imagem online deve ter no máximo 12 MB.");
       }
       chunks.push(value);
     }
@@ -151,6 +152,7 @@ export async function POST(request: Request) {
     let contentType: string;
     let topicId: string;
     let summaryId: string;
+    let browserPrepared = false;
     if (requestType.includes("application/json")) {
       const body = await request.json() as Record<string, unknown>;
       const remote = await downloadRemoteImage(String(body.sourceUrl || "").slice(0, 4000));
@@ -165,17 +167,19 @@ export async function POST(request: Request) {
       if (file.size < 1 || file.size > MAX_IMAGE_BYTES) throw new AuthError(400, "A imagem deve ter no máximo 4 MB.");
       bytes = new Uint8Array(await file.arrayBuffer());
       contentType = file.type;
+      browserPrepared = form.get("browserPrepared") === "1";
       topicId = String(form.get("topicId") || "").slice(0, 80);
       summaryId = String(form.get("summaryId") || "").slice(0, 80);
     }
+    const processed = await prepareStoredImage(bytes, contentType, browserPrepared);
     const id = crypto.randomUUID();
-    await saveSummaryImage(id, bytes, {
+    await saveSummaryImage(id, processed.bytes, {
       userId: user.id,
       topicId,
       summaryId,
-      contentType,
+      contentType: processed.contentType,
     });
-    return Response.json({ id, url: `/api/summary-images?id=${encodeURIComponent(id)}` });
+    return Response.json({ id, size: processed.bytes.length, url: `/api/summary-images?id=${encodeURIComponent(id)}` });
   } catch (error) {
     if (error instanceof AuthError) return authErrorResponse(error);
     return Response.json({ error: "Não foi possível enviar a imagem agora." }, { status: 503 });

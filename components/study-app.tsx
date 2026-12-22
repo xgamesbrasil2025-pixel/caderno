@@ -14,6 +14,8 @@ import { ScheduleView, defaultScheduleSettings, scheduleDays, type ScheduleBlock
 import { WritingModule } from "@/components/writing-module";
 import { RegisteredQuestions } from "@/components/registered-questions";
 import { ErrorReviewReminder } from "@/components/error-review-reminder";
+import { compressStudyImage } from "@/lib/study-image-client";
+import { imageSizeLabel } from "@/lib/study-image-policy";
 import dashboardStyles from "@/components/error-review-reminder.module.css";
 
 type TopicState = { topicId: string; summaryHtml: string; reviewText: string; completed: boolean; totalSeconds: number; updatedAt: string };
@@ -442,17 +444,18 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
   async function uploadSummaryImage(file: File, insertionRange?: Range) {
     if (!selectedTopic || !selectedSubject || uploadingImage) return;
     if (!file.type.startsWith("image/")) { setStatus("Escolha um arquivo de imagem."); return; }
-    if (file.size > 4 * 1024 * 1024) { setStatus("A imagem deve ter no máximo 4 MB."); return; }
     const summaryId = activeSummaryIdRef.current || crypto.randomUUID();
     activeSummaryIdRef.current = summaryId;
     setActiveSummaryId(summaryId);
     setSummaryEditorOpen(true);
     setUploadingImage(true);
-    setStatus("Enviando a imagem…");
+    setStatus("Otimizando e enviando a imagem…");
     try {
-      const dimensions = await imageDimensions(file);
+      const optimized = await compressStudyImage(file);
+      const dimensions = await imageDimensions(optimized);
       const form = new FormData();
-      form.append("image", file);
+      form.append("image", optimized);
+      form.append("browserPrepared", "1");
       const storedSummary = topicSummaries.find((summary) => summary.id === activeSummaryIdRef.current);
       form.append("topicId", storedSummary?.topicId || selectedSubject.id);
       form.append("summaryId", summaryId);
@@ -460,7 +463,8 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
       const result = await response.json().catch(() => ({})) as { id?: string; url?: string; error?: string };
       if (!response.ok || !result.id || !result.url) throw new Error(result.error || "Não foi possível enviar a imagem.");
       insertStoredSummaryImage({ id: result.id, url: result.url, alt: file.name.replace(/\.[^.]+$/, ""), dimensions, insertionRange });
-      setStatus("Imagem adicionada. Clique em Salvar resumo para gravar as alterações.");
+      const saving = optimized.size < file.size ? `Imagem otimizada (${imageSizeLabel(file.size)} → ${imageSizeLabel(optimized.size)}).` : "Imagem adicionada.";
+      setStatus(`${saving} Clique em Salvar resumo para gravar as alterações.`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Não foi possível enviar a imagem agora.");
     } finally {
