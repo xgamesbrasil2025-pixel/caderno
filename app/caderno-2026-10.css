@@ -1091,3 +1091,21 @@ button { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Instalação PWA: controles discretos que não ocupam espaço quando já instalado. */
+.pwa-install-login { display:flex; align-items:center; justify-content:center; width:100%; gap:8px; min-height:42px; margin-top:14px; border:1px solid #d7e5f5; border-radius:12px; background:#f5f9ff; color:#246bc6; font-size:.78rem; font-weight:800; cursor:pointer; }
+.pwa-install-login svg { width:17px; height:17px; }
+.pwa-install-login:hover, .pwa-install-nav:hover { background:#eaf3ff; }
+.pwa-install-nav { color:#246bc6; }
+.mobile-sidebar { overflow-y:auto; }
+.pwa-install-dialog { position:fixed; inset:0; margin:auto; padding:0; width:min(calc(100% - 32px),420px); max-height:calc(100% - 40px); overflow:auto; border:1px solid #d7e5f5; border-radius:22px; color:#172033; background:#fff; box-shadow:0 24px 80px #28558e33; }
+.pwa-install-dialog::backdrop { background:rgba(17,34,52,.48); backdrop-filter:blur(2px); }
+.pwa-install-dialog-inner { position:relative; padding:26px; }
+.pwa-guide-icon { display:block; border-radius:14px; margin-bottom:14px; }
+.pwa-install-dialog h2 { font-size:1.2rem; font-weight:800; margin:0 0 14px; }
+.pwa-install-dialog ol { list-style:decimal; padding-left:20px; margin:0 0 16px; color:#435972; font-size:.88rem; line-height:1.55; }
+.pwa-install-dialog li { padding-left:4px; margin-bottom:8px; }
+.pwa-install-dialog p { color:#58708a; font-size:.78rem; line-height:1.5; margin:0 0 18px; }
+.pwa-install-close { position:absolute; top:15px; right:15px; display:grid; place-items:center; width:34px; height:34px; border:0; border-radius:10px; background:#eef5fc; color:#486681; cursor:pointer; }
+.pwa-install-close svg { width:19px; height:19px; }
+.pwa-guide-confirm { width:100%; padding:11px 16px; color:#fff; background:#246bc6; border:0; border-radius:11px; font-weight:800; cursor:pointer; }

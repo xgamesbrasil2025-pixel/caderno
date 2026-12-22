@@ -95,3 +95,7 @@ Crie um banco Turso vazio e um Blob privado, configure as variáveis para o novo
 ### Otimização automática das imagens de estudo
 
 O navegador reduz fotos e capturas antes do envio, com WebP de alta qualidade, sem ampliar imagens nem desfazer animações. Fotos locais de até 32 MB podem ser otimizadas; o arquivo enviado precisa ficar abaixo de 4 MB. Imagens já pequenas e originais cuja conversão não traz economia relevante são preservados. Imagens copiadas por URL (até 12 MB) recebem otimização equivalente no servidor. O tamanho final varia conforme o conteúdo; imagens antigas não são modificadas.
+
+### Aplicativo instalável (PWA)
+
+O Caderno pode ser instalado gratuitamente no Chrome/Edge do computador, Chrome do Android e Safari do iPhone, usando o botão **Instalar aplicativo** na tela de login ou no menu. Compartilha o mesmo login e dados na nuvem. A instalação é leve e não utiliza uma loja de aplicativos. O service worker guarda somente a tela de aviso de conexão e seu ícone; nenhuma conta, foto ou resumo é gravado no cache do aplicativo. É necessária uma conexão à internet para acessar e sincronizar os estudos.

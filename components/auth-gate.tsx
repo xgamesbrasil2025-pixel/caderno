@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { ArrowLeft, CheckCircle2, LoaderCircle, LockKeyhole, Mail, ShieldCheck, UserRound } from "lucide-react";
 import { StudyApp } from "@/components/study-app";
 import { Button } from "@/components/ui/button";
+import { PwaInstallButton } from "@/components/pwa-install";
 
 export type SessionUser = {
   id: string;
@@ -137,7 +138,8 @@ export function AuthGate() {
         {activeMode === "login" && <div className="auth-options"><label className="remember"><input name="remember" type="checkbox" defaultChecked /> Manter conectado</label><button type="button" className="auth-link" onClick={() => { setMode("forgot"); setError(""); setMessage(""); }}>Esqueci minha senha</button></div>}
         <Button className="auth-submit" disabled={submitting}>{submitting ? <><LoaderCircle className="spin" /> Aguarde…</> : activeMode === "register" ? "Criar conta" : activeMode === "forgot" ? "Redefinir senha do ADM" : activeMode === "change-password" ? "Salvar nova senha" : "Entrar"}</Button>
       </form>
-      {activeMode === "forgot" && <p className="auth-help">Use o código secreto configurado em <strong>ADMIN_RECOVERY_CODE</strong> nas Variáveis do Railway.</p>}
+      {activeMode === "forgot" && <p className="auth-help">Use o código secreto configurado em <strong>ADMIN_RECOVERY_CODE</strong> nas Variáveis do projeto.</p>}
+      {activeMode === "login" && <PwaInstallButton />}
       {activeMode === "login" && <p className="auth-switch">Ainda não tem conta? <button type="button" onClick={() => { setMode("register"); setError(""); setMessage(""); }}>Criar conta</button></p>}
     </section>
   </main>;

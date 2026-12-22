@@ -11,6 +11,7 @@ import { curriculum, findSubjectByTopicId, GENERAL_TOPIC_NAME, generalTopicForSu
 import type { SessionUser } from "@/components/auth-gate";
 import type { ErrorNote } from "@/components/error-notebook";
 import { ScheduleView, defaultScheduleSettings, scheduleDays, type ScheduleBlock, type ScheduleDay, type ScheduleSettings } from "@/components/schedule-view";
+import { PwaInstallButton } from "@/components/pwa-install";
 import { WritingModule } from "@/components/writing-module";
 import { RegisteredQuestions } from "@/components/registered-questions";
 import { ErrorReviewReminder } from "@/components/error-review-reminder";
@@ -739,6 +740,7 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
     <NavButton active={view === "schedule"} icon={<CalendarDays />} label="Cronograma" onClick={() => openView("schedule")} />
     <NavButton active={view === "writing"} icon={<FilePenLine />} label="Redação" onClick={() => openView("writing")} />
     {currentUser.role === "admin" && <NavButton active={view === "admin"} icon={<UserRoundCog />} label="Administração" onClick={() => openView("admin")} />}
+    <PwaInstallButton variant="nav" />
     {compact && <span className="mobile-menu-divider" />}
   </nav>;
 
