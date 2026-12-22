@@ -47,6 +47,11 @@ function stripHtml(value: string) {
   const node = document.createElement("div"); node.innerHTML = value; return node.textContent || "";
 }
 
+// Um resumo pode ser composto apenas por fotos de estudo armazenadas no sistema.
+function hasSummaryContent(value: string) {
+  return Boolean(stripHtml(value).trim()) || /<img\b[^>]*\bsrc\s*=\s*["']\/api\/summary-images\?id=[0-9a-f-]{36}["'][^>]*>/i.test(value);
+}
+
 function summaryUpdatedLabel(iso: string) {
   const date = new Date(iso);
   if (date.toDateString() === new Date().toDateString()) return "Atualizado hoje";
@@ -174,8 +179,8 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
       await summarySavePromiseRef.current;
       return;
     }
-    if (!stripHtml(summaryRef.current).trim()) {
-      setStatus("Escreva o resumo antes de salvar.");
+    if (!hasSummaryContent(summaryRef.current)) {
+      setStatus("Adicione texto ou uma imagem ao resumo antes de salvar.");
       return;
     }
     const subject = selectedSubject;
@@ -693,12 +698,12 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
   const totalSubjects = curriculum.length;
   const studiedSubjectIds = new Set<string>();
   data.summaries.forEach((summary) => {
-    if (!stripHtml(summary.contentHtml).trim()) return;
+    if (!hasSummaryContent(summary.contentHtml)) return;
     const subject = findSubjectByTopicId(summary.topicId);
     if (subject) studiedSubjectIds.add(subject.id);
   });
   data.topics.forEach((topic) => {
-    if (!stripHtml(topic.summaryHtml).trim()) return;
+    if (!hasSummaryContent(topic.summaryHtml)) return;
     const subject = findSubjectByTopicId(topic.topicId);
     if (subject) studiedSubjectIds.add(subject.id);
   });
