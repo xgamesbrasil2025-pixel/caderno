@@ -64,6 +64,10 @@ export async function POST(request: Request) {
 
       const timestamp = new Date().toISOString();
       const userId = crypto.randomUUID();
+      // No ambiente remoto, a conta administrativa só pode ser criada com o código secreto.
+      if (process.env.TURSO_DATABASE_URL && adminRoleForEmail(email) === "admin") {
+        throw new AuthError(403, "Use a opção Esqueci minha senha para configurar o administrador.");
+      }
       const role = adminRoleForEmail(email);
       const status = role === "admin" ? "ACTIVE" as const : "PENDING" as const;
       await db.insert(users).values({
@@ -172,9 +176,20 @@ export async function POST(request: Request) {
       }
 
       const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
-      if (!user || user.role !== "admin") throw new AuthError(401, "E-mail ou código de recuperação inválido.");
-
       const timestamp = new Date().toISOString();
+      // Primeiro acesso a um banco remoto vazio: exige e-mail autorizado e código secreto.
+      if (!user && process.env.TURSO_DATABASE_URL) {
+        const id = crypto.randomUUID();
+        await db.insert(users).values({
+          id, name: "Administrador", email, passwordHash: await hashPassword(password),
+          role: "admin", status: "ACTIVE", emailVerifiedAt: timestamp,
+          mustChangePassword: false, createdAt: timestamp, updatedAt: timestamp, lastAccessAt: timestamp,
+        });
+        const [created] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+        const cookie = await createSession(request, id, true);
+        return Response.json({ ok: true, user: sessionUser(created), message: "Administrador configurado." }, { headers: { "Set-Cookie": cookie } });
+      }
+      if (!user || user.role !== "admin") throw new AuthError(401, "E-mail ou código de recuperação inválido.");
       await db.batch([
         db.update(users).set({
           passwordHash: await hashPassword(password),

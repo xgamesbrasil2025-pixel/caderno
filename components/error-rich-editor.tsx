@@ -59,7 +59,7 @@ export function ErrorRichEditor({ initialHtml, subjectId, onChange, onBusyChange
   async function upload(file: File) {
     if (uploading) return;
     if (!subjectId) { setError("Selecione a matéria antes de adicionar uma imagem."); return; }
-    if (!file.type.startsWith("image/") || file.size > 8 * 1024 * 1024) { setError("Escolha uma imagem compatível de até 8 MB."); return; }
+    if (!file.type.startsWith("image/") || file.size > 4 * 1024 * 1024) { setError("Escolha uma imagem compatível de até 4 MB."); return; }
     setUploading(true); onBusyChange(true); setError("");
     try {
       const form = new FormData(); form.append("image", file); form.append("topicId", subjectId); form.append("summaryId", "");

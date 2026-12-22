@@ -47,3 +47,12 @@ next-env.d.ts
 /.codex/
 /outputs/
 /work/
+
+# Backups de migração: nunca publicar dados de usuários
+/backup/
+/backups/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.tsbuildinfo

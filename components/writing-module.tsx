@@ -217,6 +217,7 @@ export function WritingModule({ onStatus }: { onStatus: (value: string) => void 
     setBusy(true);
     try {
       for (const file of Array.from(files)) {
+        if (file.size > 4 * 1024 * 1024) throw new Error("Cada página deve ter no máximo 4 MB.");
         const form = new FormData(); form.append("image", file); form.append("essayId", essayId);
         const response = await fetch("/api/writing-manuscripts", { method: "POST", body: form });
         const result = await response.json().catch(() => ({})) as { error?: string };

@@ -6,7 +6,7 @@ import { summaries } from "@/db/schema";
 import { AuthError, authErrorResponse, requireSameOrigin, requireUser } from "@/lib/auth";
 import { deleteSummaryImage, readSummaryImage, saveSummaryImage } from "@/lib/image-storage";
 
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_REMOTE_REDIRECTS = 3;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
 const IMAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -86,7 +86,7 @@ async function downloadRemoteImage(rawUrl: string) {
     }
     if (!response.ok || !response.body) throw new AuthError(400, "O site de origem não permitiu baixar a imagem. Tente copiar a própria imagem ou use o botão de upload.");
     const declaredLength = Number(response.headers.get("content-length") || 0);
-    if (declaredLength > MAX_IMAGE_BYTES) throw new AuthError(400, "A imagem deve ter no máximo 8 MB.");
+    if (declaredLength > MAX_IMAGE_BYTES) throw new AuthError(400, "A imagem deve ter no máximo 4 MB.");
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let total = 0;
@@ -96,7 +96,7 @@ async function downloadRemoteImage(rawUrl: string) {
       total += value.byteLength;
       if (total > MAX_IMAGE_BYTES) {
         await reader.cancel();
-        throw new AuthError(400, "A imagem deve ter no máximo 8 MB.");
+        throw new AuthError(400, "A imagem deve ter no máximo 4 MB.");
       }
       chunks.push(value);
     }
@@ -130,7 +130,7 @@ export async function GET(request: Request) {
     if (!object || !(await canAccessImage(user.id, id, object.metadata.userId))) throw new AuthError(404, "Imagem não encontrada.");
     return new Response(object.body, {
       headers: {
-        "Cache-Control": "private, max-age=31536000, immutable",
+        "Cache-Control": "private, no-store",
         "Content-Type": object.metadata.contentType || "application/octet-stream",
         "ETag": object.etag,
         "X-Content-Type-Options": "nosniff",
@@ -162,7 +162,7 @@ export async function POST(request: Request) {
       const form = await request.formData();
       const file = form.get("image");
       if (!(file instanceof File) || !IMAGE_TYPES.has(file.type)) throw new AuthError(400, "Envie uma imagem JPG, PNG, WEBP, GIF ou AVIF.");
-      if (file.size < 1 || file.size > MAX_IMAGE_BYTES) throw new AuthError(400, "A imagem deve ter no máximo 8 MB.");
+      if (file.size < 1 || file.size > MAX_IMAGE_BYTES) throw new AuthError(400, "A imagem deve ter no máximo 4 MB.");
       bytes = new Uint8Array(await file.arrayBuffer());
       contentType = file.type;
       topicId = String(form.get("topicId") || "").slice(0, 80);

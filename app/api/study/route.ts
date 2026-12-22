@@ -186,7 +186,7 @@ export async function GET(request: Request) {
       sessionMinutes: scheduleRow.sessionMinutes,
       updatedAt: scheduleRow.updatedAt,
     } : null;
-    return Response.json({ topics, summaries: savedSummaries, activities: recent, flashcards: cards, errorNotes: savedErrors, scheduleBlocks, scheduleSettings });
+    return Response.json({ topics, summaries: savedSummaries, activities: recent, flashcards: cards, errorNotes: savedErrors, scheduleBlocks, scheduleSettings }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return requestError(error); }
 }
 

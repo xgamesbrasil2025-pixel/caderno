@@ -219,7 +219,7 @@ export async function POST(request: Request) {
       if (!manuscript) throw new AuthError(404, "Página não encontrada.");
       const file = await readWritingManuscript(manuscript.fileId);
       if (!file || file.metadata.userId !== user.id) throw new AuthError(404, "Imagem não encontrada.");
-      const result = await transcribeWritingImage(file.body, manuscript.contentType, await profileContext());
+      const result = await transcribeWritingImage(new Uint8Array(await new Response(file.body).arrayBuffer()), manuscript.contentType, await profileContext());
       await db.update(writingManuscripts).set({ transcription: result.value.transcription, uncertaintyNotes: result.value.uncertaintyNotes, confirmed: false, updatedAt: timestamp }).where(and(eq(writingManuscripts.id, manuscriptId), eq(writingManuscripts.userId, user.id)));
       return Response.json({ ...result.value, model: result.model });
     }

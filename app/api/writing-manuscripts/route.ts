@@ -4,7 +4,7 @@ import { writingEssays, writingManuscripts } from "@/db/schema";
 import { AuthError, authErrorResponse, requireSameOrigin, requireUser } from "@/lib/auth";
 import { deleteWritingManuscript, readWritingManuscript, saveWritingManuscript } from "@/lib/writing-storage";
 
-const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 const ID = /^[0-9a-f-]{36}$/i;
 
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     const [row] = await db.select().from(writingManuscripts).where(and(eq(writingManuscripts.fileId, id), eq(writingManuscripts.userId, user.id))).limit(1);
     const file = await readWritingManuscript(id);
     if (!row || !file || file.metadata.userId !== user.id) throw new AuthError(404, "Imagem não encontrada.");
-    return new Response(file.body, { headers: { "Cache-Control": "private, max-age=3600", "Content-Type": row.contentType, "ETag": file.etag, "X-Content-Type-Options": "nosniff" } });
+    return new Response(file.body, { headers: { "Cache-Control": "private, no-store", "Content-Type": row.contentType, "ETag": file.etag, "X-Content-Type-Options": "nosniff" } });
   } catch (error) { return errorResponse(error); }
 }
 
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     const file = form.get("image");
     const essayId = String(form.get("essayId") || "").slice(0, 80);
     if (!(file instanceof File) || !IMAGE_TYPES.has(file.type)) throw new AuthError(400, "Envie uma imagem JPG, PNG, WEBP ou AVIF.");
-    if (file.size < 1 || file.size > MAX_IMAGE_BYTES) throw new AuthError(400, "Cada página deve ter no máximo 12 MB.");
+    if (file.size < 1 || file.size > MAX_IMAGE_BYTES) throw new AuthError(400, "Cada página deve ter no máximo 4 MB.");
     const db = await getDb();
     const [essay] = await db.select().from(writingEssays).where(and(eq(writingEssays.id, essayId), eq(writingEssays.userId, user.id))).limit(1);
     if (!essay) throw new AuthError(404, "Crie a redação manuscrita antes de enviar as páginas.");

@@ -4,4 +4,5 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@vinext/types@1.0.1'
   - vinext@1.0.1
+  - '@vercel/blob@3.0.1'
 nodeLinker: hoisted

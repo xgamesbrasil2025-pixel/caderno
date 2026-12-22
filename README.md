@@ -61,3 +61,33 @@ Para validar a versão de produção:
 pnpm build
 pnpm start
 ```
+
+## Migração segura para Vercel (versão preparada para Turso)
+
+O aplicativo mantém o login, esquema SQLite, interface e rotas existentes. Na
+Vercel usa o Turso (libSQL remoto) e um Vercel Blob **privado** para as imagens e páginas de redações.
+Não usa o sistema de arquivos temporário da Vercel como banco de dados.
+
+1. Gere um backup consistente do SQLite e das pastas `summary-images` e `writing-manuscripts` no volume
+   do Railway (`/app/data`). Não coloque esses arquivos no GitHub.
+2. Crie um banco Turso vazio no plano gratuito e um Blob privado na Vercel.
+3. Configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `BLOB_READ_WRITE_TOKEN`
+   (apenas no ambiente local de importação) e `ADMIN_EMAILS`.
+4. Valide o backup sem enviar dados:
+   `node --env-file=.env.local scripts/import-railway.mjs /caminho/do/backup`.
+5. Com as credenciais do destino vazio, execute o mesmo comando com `--apply`.
+   O script compara as contagens e verifica o conteúdo das imagens. Não
+   sobrescreve um banco ocupado. As sessões anteriores não são copiadas;
+   os usuários entram novamente com suas senhas existentes.
+6. Conecte os recursos ao projeto Vercel e configure o e-mail administrador.
+   A versão na nuvem só aceita requisições após a importação validada.
+7. Teste a nova plataforma antes de desativar a versão Railway.
+
+Limite de novos uploads pela rota de servidor: 4 MB por imagem, para respeitar
+o limite de 4,5 MB do corpo das requisições da Vercel. A importação mantém
+as imagens já existentes. Funcionalidades de IA continuam dependendo de
+uma chave da OpenAI e da cobrança separada da API.
+
+### Iniciar uma nova plataforma sem dados
+
+Crie um banco Turso vazio e um Blob privado, configure as variáveis para o novo projeto e execute `node --env-file=.env.local scripts/init-vercel.mjs` antes de publicar. Não execute esse script em um banco existente. Configure `ADMIN_EMAILS` e `ADMIN_RECOVERY_CODE` nas variáveis protegidas do projeto, com código aleatório longo. O administrador entra pela opção **Esqueci minha senha** e define a própria senha usando o código; as demais contas continuam dependendo de aprovação.

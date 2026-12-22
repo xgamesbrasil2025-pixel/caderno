@@ -442,7 +442,7 @@ export function StudyApp({ currentUser, onUserUpdated, onLogout, onSessionExpire
   async function uploadSummaryImage(file: File, insertionRange?: Range) {
     if (!selectedTopic || !selectedSubject || uploadingImage) return;
     if (!file.type.startsWith("image/")) { setStatus("Escolha um arquivo de imagem."); return; }
-    if (file.size > 8 * 1024 * 1024) { setStatus("A imagem deve ter no máximo 8 MB."); return; }
+    if (file.size > 4 * 1024 * 1024) { setStatus("A imagem deve ter no máximo 4 MB."); return; }
     const summaryId = activeSummaryIdRef.current || crypto.randomUUID();
     activeSummaryIdRef.current = summaryId;
     setActiveSummaryId(summaryId);
